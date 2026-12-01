@@ -19,6 +19,10 @@ updates:
       # headless package for xunit 4.
       - dependency-name: "xunit.v3"
         versions: [">= 4"]
+      # ReactiveUI.Unsafe must stay on the ReactiveUI version ReactiveUI.Avalonia pulls in: on its own,
+      # 28.1.0 brought ReactiveUI.Binding 12.2.0 against ReactiveUI.Avalonia's Binding.Avalonia 12.1.0
+      # and the app crashed at startup (MethodAccessException). Bump it by hand with ReactiveUI.Avalonia.
+      - dependency-name: "ReactiveUI.Unsafe"
   - package-ecosystem: github-actions
     directory: /
     schedule:
