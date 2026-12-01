@@ -114,14 +114,14 @@ var trtDebSha256 = new Dictionary<string, string>
 // v0.31.0: ESRGAN, FDAT, HAT-L and DAT-2 chain models run on the native kernels too (whole frames, when they fit).
 // A libaji release opens the PR that moves AjiVersion and ajiSha256 (.github/workflows/bump-pins.yml,
 // scripts/bump_pins.py libaji <tag>); add its line above by hand.
-const string AjiVersion        = "v0.33.0";
+const string AjiVersion        = "v0.33.1";
 // The aji release publishes no checksums; recorded from the release assets (both platforms').
 var ajiSha256 = new Dictionary<string, string>
 {
-    ["aji-windows-x64.zip"]          = "535f7722e6fcfebc122de8cf98c3cf7467bcfd1e8844d997d60bb1c69c6f4cac",
-    ["aji-trtrtx-windows-x64.zip"]   = "2071afc9565b8a111b8eee253b3023cabb29c98db2df7085137f6b9a3d57da45",
-    ["aji-linux-x64.tar.zst"]        = "4e4caf6f015929f5c5467b2b1b93e98f87aa75e9788d2a7b1bf625d5d3cc904f",
-    ["aji-encode-linux-x64.tar.zst"] = "72d6c6b2b8c0c8ffb84126239750ae235858c1557041c2e6fa9aee5bd451a8df",
+    ["aji-windows-x64.zip"]          = "9a0395459307fe5a61791dd48df18be2a56f6ffd0597a9df7ec8209168c44bb2",
+    ["aji-trtrtx-windows-x64.zip"]   = "042c553cd1a6c728108264cf48608789d1e553b3c22b2f9c27a6e8f9b243e341",
+    ["aji-linux-x64.tar.zst"]        = "74d758b348066c4f912f991599567eea53754e786f5f02842393f22b011e1cc7",
+    ["aji-encode-linux-x64.tar.zst"] = "2c057caabac252d8903d164ef87d5615f9c5a68d650e73386d37d115d2b871ad",
 };
 // The shared runtime packs every libaji app pins (animejanai-inference runtime-<n>): TensorRT, the
 // per-GPU builder packs and TensorRT-RTX's runtime, installed once per user into the shared pack store
