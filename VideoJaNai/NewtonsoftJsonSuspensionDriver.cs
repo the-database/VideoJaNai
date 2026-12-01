@@ -11,7 +11,7 @@ using System.Text.Json.Serialization.Metadata;
 
 namespace VideoJaNai
 {
-    public class NewtonsoftJsonSuspensionDriver : ISuspensionDriver
+    public class NewtonsoftJsonSuspensionDriver : IUnsafeSuspensionDriver
     {
         private readonly string _file;
         public static readonly JsonSerializerSettings Settings = new()
