@@ -47,7 +47,7 @@
     <PackageReference Include="ReactiveUI.Avalonia" Version="12.1.9" />
     <!-- The reflection-based suspension API (IUnsafeSuspensionDriver, untyped GetAppState/SetupDefaultSuspendResume),
          which ReactiveUI 28 moved out of ReactiveUI. Keep it on the ReactiveUI version ReactiveUI.Avalonia pulls in. -->
-    <PackageReference Include="ReactiveUI.Unsafe" Version="28.0.0" />
+    <PackageReference Include="ReactiveUI.Unsafe" Version="28.1.0" />
     <PackageReference Include="SharpZipLib" Version="1.4.2" />
     <!-- Must match the Splat major that ReactiveUI pulls in: 22.x for ReactiveUI 28.0.0 (via ReactiveUI.Avalonia 12.1.9).
          A Splat.Autofac on another major pulls a binary-incompatible Splat.Core and crashes at startup. -->
