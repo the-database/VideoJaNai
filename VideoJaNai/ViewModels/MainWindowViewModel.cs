@@ -837,9 +837,9 @@ namespace VideoJaNai.ViewModels
         }
 
         // An aji_encode stderr line (UI thread).
-        private void AddNativeKernelsLine(string line)
+        private void AddNativeKernelStep(NativeKernelStep step)
         {
-            if (!_nativeKernelsOff && _nativeKernels.Add(line) != null)
+            if (!_nativeKernelsOff && _nativeKernels.Add(step) != null)
             {
                 UpdateNativeKernels();
             }
@@ -1335,6 +1335,7 @@ namespace VideoJaNai.ViewModels
         {
             private readonly MainWindowViewModel _vm;
             private readonly StreamWriter _log;
+            private readonly NativeKernelLog _nativeLog = new();
 
             public RunObserver(MainWindowViewModel vm)
             {
@@ -1362,9 +1363,9 @@ namespace VideoJaNai.ViewModels
                 {
                     _vm.BackendFallbackText = fallback;
                 }
-                if (NativeKernels.FromAjiLog(line) != null)
+                if (_nativeLog.Read(line) is NativeKernelStep step)
                 {
-                    Dispatcher.UIThread.Post(() => _vm.AddNativeKernelsLine(line));
+                    Dispatcher.UIThread.Post(() => _vm.AddNativeKernelStep(step));
                 }
             }
 
