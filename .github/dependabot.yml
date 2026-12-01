@@ -13,6 +13,12 @@ updates:
       nuget:
         patterns: ["*"]
         update-types: [minor, patch]
+    ignore:
+      # xunit.v3 4 drops VSTest (dotnet test needs the Microsoft.Testing.Platform runner), and
+      # Avalonia.Headless.XUnit is still built against xunit 3. Lift this once Avalonia ships a
+      # headless package for xunit 4.
+      - dependency-name: "xunit.v3"
+        versions: [">= 4"]
   - package-ecosystem: github-actions
     directory: /
     schedule:
