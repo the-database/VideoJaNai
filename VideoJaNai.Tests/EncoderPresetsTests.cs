@@ -380,15 +380,14 @@ namespace VideoJaNai.Tests
             Assert.Equal(" --gpus none", dml.ComponentGpusArgument);
         }
 
-        // TensorRT is optional where the built-in CUDA kernels run (RTX 30 and newer), and stays
-        // recommended where CUDA needs it (RTX 20 / GTX 16 series)
+        // TensorRT is optional and off by default where the built-in CUDA kernels run (RTX 30 and newer:
+        // the updater's "optional"), and stays recommended where CUDA needs it (RTX 20 / GTX 16 series)
         [Fact]
         public void TensorRtIsOptionalWhereTheBuiltInKernelsRun()
         {
-            var native = new ComponentItem("trt-runtime", 1, installed: false, recommended: true, preselect: true);
+            var native = new ComponentItem("trt-runtime", 1, installed: false, recommended: false, preselect: false, optional: true);
             Assert.Equal("optional", native.StateText);
             Assert.StartsWith("Optional.", native.Description);
-            Assert.Equal("optional", new ComponentItem("trt-sm86", 1, installed: false, recommended: true, preselect: true).StateText);
             Assert.Equal("recommended", new ComponentItem("trt-runtime", 1, installed: false, recommended: true, preselect: true,
                                                           tensorRtRequired: true).StateText);
             Assert.Equal("not selected", new ComponentItem("trt-runtime", 1, installed: false, recommended: true, preselect: false,

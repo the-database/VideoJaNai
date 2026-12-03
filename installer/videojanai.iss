@@ -94,7 +94,8 @@ var
                       // (TensorRT-RTX, installed next to TensorRT) on RTX 20 / GTX 16-series and newer
   TrtSize: String;    // TrtPacks' download size ("2.3 GB"), when known
   NativeGpu: Boolean; // an NVIDIA GPU that runs CUDA without TensorRT (RTX 30 and newer), where
-                      // TensorRT is optional; otherwise CUDA needs it (RTX 20 / GTX 16 series)
+                      // TensorRT is optional and off by default; otherwise CUDA needs it (RTX 20 /
+                      // GTX 16 series)
   RifePack: String;
   DeclineReadFor: String; // the {app} whose TensorRT decline the Components page last applied
 
@@ -124,6 +125,36 @@ begin
   if q = 0 then
     Exit;
   Result := (Pos('"tensorrt"', Copy(Declined, 1, q - 1)) > 0) and (Pos('"trt-runtime":', S) = 0);
+end;
+
+// Whether the install in Dir has TensorRT: components.json records trt-runtime, or the inference
+// folder has trtexec, or its aji-runtime.json names the store's TensorRT pack ("trt").
+function TensorRtInstalledIn(Dir: String): Boolean;
+var
+  Raw: AnsiString;
+  S: String;
+begin
+  Result := FileExists(AddBackslash(Dir) + 'animejanai\inference\trtexec.exe');
+  if (not Result) and LoadStringFromFile(AddBackslash(Dir) + 'components.json', Raw) then
+  begin
+    S := String(Raw);
+    StringChangeEx(S, ' ', '', True);
+    Result := Pos('"trt-runtime":', S) > 0;
+  end;
+  if (not Result) and LoadStringFromFile(AddBackslash(Dir) + 'animejanai\inference\aji-runtime.json', Raw) then
+  begin
+    S := String(Raw);
+    StringChangeEx(S, ' ', '', True);
+    Result := Pos('"trt":"', S) > 0;
+  end;
+end;
+
+// The TensorRT box's default for the install in Dir: on with an NVIDIA GPU that needs it (RTX 20 /
+// GTX 16 series alone), off on RTX 30 and newer (the built-in CUDA kernels run every default model)
+// unless that install already has TensorRT, and off where it was turned down.
+function TensorRtDefault(Dir: String): Boolean;
+begin
+  Result := HasNvidia and not TensorRtDeclinedIn(Dir) and ((not NativeGpu) or TensorRtInstalledIn(Dir));
 end;
 
 // Run VideoJaNaiUpdater.exe --recommend (from the given exe path), capturing its KEY=value lines
@@ -185,13 +216,14 @@ begin
     'from VideoJaNai''s App Settings.',
     False, False);
 
-  // TensorRT: optional where the built-in CUDA kernels run (RTX 30 and newer; only custom models
-  // they can't run need it), required for CUDA on RTX 20 / GTX 16 series. Checked by default on NVIDIA either way.
+  // TensorRT: optional and off by default where the built-in CUDA kernels run (RTX 30 and newer;
+  // only custom models they can't run need it), required for CUDA on RTX 20 / GTX 16 series, where
+  // it's checked by default (TensorRtDefault).
   if HasNvidia and NativeGpu then
   begin
-    trtLabel := 'TensorRT engines (optional) - for ' + GpuName + '. Only needed for custom models the built-in CUDA kernels can''t run.';
+    trtLabel := 'TensorRT engines (optional) - only needed for custom models the built-in CUDA kernels can''t run';
     if TrtSize <> '' then
-      trtLabel := trtLabel + ' ~' + TrtSize;
+      trtLabel := trtLabel + ' (~' + TrtSize + ')';
   end
   else if HasNvidia then
     trtLabel := 'TensorRT engines - required for NVIDIA upscaling on ' + GpuName +
@@ -206,10 +238,12 @@ begin
 
   // TensorRT components apply to NVIDIA GPUs only; non-NVIDIA GPUs use the built-in DirectML
   // engine (no downloadable component), so disable and uncheck the TensorRT option for them.
-  // Unticking it on an NVIDIA GPU declines TensorRT (see CurStepChanged). An install that turned
-  // TensorRT down starts it unticked (CurPageChanged; ssInstall for a silent setup); ticking it
-  // installs TensorRT and takes the decline back (the updater's --install does).
-  CompPage.Values[0] := HasNvidia;
+  // Unticking it where it's on by default (RTX 20 / GTX 16 series) declines TensorRT (see
+  // CurStepChanged). The default follows the install folder (TensorRtDefault: CurPageChanged;
+  // ssInstall for a silent setup): an install that has TensorRT keeps it ticked, one that turned it
+  // down starts unticked. Ticking it installs TensorRT and takes the decline back (the updater's
+  // --install does).
+  CompPage.Values[0] := HasNvidia and not NativeGpu;
   CompPage.CheckListBox.ItemEnabled[0] := HasNvidia;
   CompPage.Values[1] := True;
 end;
@@ -249,8 +283,8 @@ begin
 end;
 
 // The install directory is known once the Components page shows (it follows the directory page,
-// shown or skipped): keep an earlier decline there. Read again only when the directory changed, so
-// the user's own tick stays when they go back and forth.
+// shown or skipped): the TensorRT default for it (an earlier decline, a TensorRT it has). Read again
+// only when the directory changed, so the user's own tick stays when they go back and forth.
 procedure CurPageChanged(CurPageID: Integer);
 var
   Dir: String;
@@ -261,17 +295,18 @@ begin
   if Dir = DeclineReadFor then
     Exit;
   DeclineReadFor := Dir;
-  CompPage.Values[0] := HasNvidia and not TensorRtDeclinedIn(Dir);
+  CompPage.Values[0] := TensorRtDefault(Dir);
 end;
 
 procedure CurStepChanged(CurStep: TSetupStep);
 var
   failed, rc: Integer;
 begin
-  // A silent setup (/SILENT, /VERYSILENT) shows no pages: keep an earlier decline here, before the
-  // files are copied, so an update doesn't install TensorRT or clear the mark.
-  if (CurStep = ssInstall) and WizardSilent and TensorRtDeclinedIn(ExpandConstant('{app}')) then
-    CompPage.Values[0] := False;
+  // A silent setup (/SILENT, /VERYSILENT) shows no pages: the TensorRT default for this folder,
+  // read before the files are copied, so an update keeps the TensorRT it has (and installs none on
+  // RTX 30 and newer otherwise) and doesn't clear a decline.
+  if (CurStep = ssInstall) and WizardSilent then
+    CompPage.Values[0] := TensorRtDefault(ExpandConstant('{app}'));
   if CurStep <> ssPostInstall then
     Exit;
 
@@ -291,8 +326,9 @@ begin
   failed := 0;
   if CompPage.Values[0] and (TrtPacks <> '') then
     failed := failed + InstallPacks(TrtPacks)
-  else if HasNvidia and not CompPage.Values[0] then
-    // TensorRT unticked: remember it, so the app's first start and its updates don't install it
+  else if HasNvidia and not NativeGpu and not CompPage.Values[0] then
+    // TensorRT unticked where it's on by default: remember it, so the app's first start and its
+    // updates don't install it (on RTX 30 and newer it's off by default, nothing to remember)
     Exec(ExpandConstant('{app}\{#UpdaterExe}'), '--decline tensorrt', ExpandConstant('{app}'),
          SW_HIDE, ewWaitUntilTerminated, rc);
   if CompPage.Values[1] and (RifePack <> '') then
