@@ -249,7 +249,7 @@ Output:
                             tags.Add("CUDA needs TensorRT here: `videojanai setup --tensorrt`");
                             break;
                         case CudaState.NativeOnly:
-                            tags.Add("built-in CUDA kernels only: TensorRT isn't installed");
+                            tags.Add("built-in CUDA kernels (TensorRT optional, not installed)");
                             break;
                     }
                 }

@@ -362,7 +362,9 @@ namespace VideoJaNai.ViewModels
             CudaBackendSelected && !TensorRtRtxBackendSelected && Cuda.State(NvidiaGpus) == CudaState.NativeOnly;
 
         // App Settings' line under the backend while CUDA runs without TensorRT.
-        public string CudaNoteText => CudaNativeOnly ? $"{CudaSupport.NativeOnlyNote} {(OnAppImage ? InstallTensorRtText : "Install it from Components.")}" : "";
+        public string CudaNoteText => CudaNativeOnly
+            ? $"{CudaSupport.NativeOnlyNote} {(OnAppImage ? "Run the AppImage with --tensorrt to add it." : "Add it from Components if you need it.")}"
+            : "";
         public bool ShowCudaNote => CudaNativeOnly;
 
         // native=off means nothing without TensorRT (libaji runs the built-in kernels regardless).
@@ -1250,7 +1252,7 @@ namespace VideoJaNai.ViewModels
             ResetNativeKernels(CurrentJob());
             if (CudaNativeOnly)
             {
-                ConsoleQueueEnqueue($"{CudaSupport.NativeOnlyNote} {InstallTensorRtText}");
+                ConsoleQueueEnqueue(CudaNoteText);
             }
             _preview?.RequestClose();
             Upscaling = true;
