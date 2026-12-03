@@ -31,7 +31,7 @@
 //   AJI_LOCAL_TRTRTX_ZIP   -> a locally built aji-trtrtx-windows-x64.zip (Windows; the TensorRT-RTX
 //                             asset). Local zips skip the SHA-256 check the downloads get.
 //   AJI_LOCAL_DIR          -> a directory of aji files copied flat into animejanai/inference (both;
-//                             on Linux: libaji.so, libaji_trt.so, aji_encode + its libav libs;
+//                             on Linux: libaji.so, libaji_trt.so, libaji_cuda.so, aji_encode + its libav libs;
 //                             on Windows, include the TensorRT-RTX files to get the trt-rtx pack)
 //   AJI_RUNTIME_LOCAL      -> a local aji-runtime(.exe), the shared pack store's tool (default: the
 //                             pinned the-database/aji-runtime release)
@@ -635,8 +635,8 @@ void WriteThirdPartyNotices()
           "they cover.\n\n"
         : "";
     var ajiNames = plat.IsWindows
-        ? "aji.dll / aji_trt.dll / aji_trtrtx.dll / aji_dml.dll / aji_encode.exe /\naji_harness*.exe / aji_kernel_test.exe"
-        : "libaji.so / libaji_trt.so / aji_encode / aji_harness / aji_kernel_test";
+        ? "aji.dll / aji_trt.dll / aji_cuda.dll / aji_trtrtx.dll / aji_dml.dll / aji_encode.exe /\naji_harness*.exe / aji_kernel_test.exe"
+        : "libaji.so / libaji_trt.so / libaji_cuda.so / aji_encode / aji_harness / aji_kernel_test";
     var notice =
         "Third-party components in this directory\n" +
         "========================================\n\n" +
