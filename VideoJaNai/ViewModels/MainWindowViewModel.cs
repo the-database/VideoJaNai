@@ -2287,7 +2287,7 @@ namespace VideoJaNai.ViewModels
             "trt-runtime" when TensorRtRequired => Platform.DirectMlAvailable
                 ? "Required for NVIDIA upscaling on this GPU (RTX 20 / GTX 16 series). Without it, upscaling uses DirectML."
                 : "Required for upscaling on this GPU (RTX 20 / GTX 16 series).",
-            "trt-runtime" => "Recommended. Runs the models the built-in CUDA kernels can't. Without it, those models fail.",
+            "trt-runtime" => "Optional. Only needed for custom models the built-in CUDA kernels can't run. Without it, those models fail.",
             "trt-rtx" => "TensorRT-RTX engines for CUDA: built in seconds instead of minutes. The default on GeForce RTX 20 / GTX 16 series and newer, where it's installed with TensorRT.",
             "rife" => "Frame interpolation (e.g. 24 → 48 fps). Not needed if you only upscale.",
             "trt-ptx" => "Fallback kernels for NVIDIA GPUs without a dedicated kernel pack. The first engine build is slower.",
@@ -2307,7 +2307,9 @@ namespace VideoJaNai.ViewModels
         };
 
         public string SizeText => $"{Bytes / 1048576} MB";
-        public string StateText => Installed ? "installed" : Declined ? "not selected" : Recommended ? "recommended" : "available";
+        // TensorRT matched to a GPU that runs the built-in CUDA kernels (RTX 30 and newer) is optional
+        public string StateText => Installed ? "installed" : Declined ? "not selected"
+            : Recommended ? (TensorRtChoice.Group(Name) && !TensorRtRequired ? "optional" : "recommended") : "available";
         public bool CanInstall => !Installed;
         public bool CanRemove => Installed;
     }
