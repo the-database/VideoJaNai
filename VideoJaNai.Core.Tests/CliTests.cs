@@ -312,7 +312,7 @@ namespace VideoJaNai.Core.Tests
             var plan = new RunPlan
             {
                 Install = new Install(paths),
-                Job = new EncodeJob { Backend = Backend.TensorRt, Overwrite = true, ContinueOnDamage = keep },
+                Job = new EncodeJob { Backend = Backend.Cuda, Overwrite = true, ContinueOnDamage = keep },
                 Videos = [new PlannedVideo(input, output, PlanAction.Encode)],
                 Heading = "test",
             };
@@ -355,7 +355,7 @@ namespace VideoJaNai.Core.Tests
             var plan = new RunPlan
             {
                 Install = new Install(paths),
-                Job = new EncodeJob { Backend = Backend.TensorRt, Overwrite = true },
+                Job = new EncodeJob { Backend = Backend.Cuda, Overwrite = true },
                 Videos = [new PlannedVideo(input, output, PlanAction.Encode)],
                 Heading = "test",
             };

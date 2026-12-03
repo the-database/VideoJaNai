@@ -9,9 +9,12 @@ namespace VideoJaNai.Tests
 {
     class FakePythonService : IPythonService
     {
-        // Whether the trt-rtx component is installed, per test (the fake is one shared instance and
-        // test classes run in parallel): installed unless a test scopes it out with WithoutTensorRtRtx.
+        // Whether the trt-rtx and TensorRT components are installed, and TensorRT was turned down,
+        // per test (the fake is one shared instance and test classes run in parallel): both installed
+        // unless a test scopes them out with WithoutTensorRtRtx / WithoutTensorRt.
         static readonly AsyncLocal<bool?> _tensorRtRtxInstalled = new();
+        static readonly AsyncLocal<bool?> _tensorRtInstalled = new();
+        static readonly AsyncLocal<bool?> _tensorRtDeclined = new();
 
         public static IDisposable WithoutTensorRtRtx()
         {
@@ -19,14 +22,31 @@ namespace VideoJaNai.Tests
             return new Restore();
         }
 
+        // no TensorRT engines at all (neither component): CUDA has its built-in kernels alone;
+        // declined: the user turned TensorRT down in setup
+        public static IDisposable WithoutTensorRt(bool declined = false)
+        {
+            _tensorRtRtxInstalled.Value = false;
+            _tensorRtInstalled.Value = false;
+            _tensorRtDeclined.Value = declined;
+            return new Restore();
+        }
+
         sealed class Restore : IDisposable
         {
-            public void Dispose() => _tensorRtRtxInstalled.Value = null;
+            public void Dispose()
+            {
+                _tensorRtRtxInstalled.Value = null;
+                _tensorRtInstalled.Value = null;
+                _tensorRtDeclined.Value = null;
+            }
         }
 
         public bool IsInferenceInstalled() => true;
-        public bool IsTensorRtInstalled() => true;
+        public bool IsTensorRtInstalled() => _tensorRtInstalled.Value ?? true;
         public bool IsTensorRtRtxInstalled() => _tensorRtRtxInstalled.Value ?? true;
+        public bool IsCudaNativeAvailable() => true;
+        public bool IsTensorRtDeclined() => _tensorRtDeclined.Value ?? false;
         public bool AreModelsInstalled() => true;
         public bool IsFfmpegInstalled() => true;
         public string ModelsDirectory => "";

@@ -44,7 +44,8 @@ namespace VideoJaNai.Core
             configText.AppendLine("config_version=2");
             configText.AppendLine("logging=yes");
             configText.AppendLine($"backend={BackendNames.Conf(job.Backend)}");
-            // Only when off: native is libaji's default on the TensorRT backends (DirectML has none).
+            // Only when off: native is libaji's default on CUDA (DirectML has none). Without TensorRT
+            // libaji ignores it: the built-in kernels are all there is.
             if (!job.UseNativeKernels && job.Backend != Backend.DirectMl)
             {
                 configText.AppendLine("native=off");
@@ -137,7 +138,11 @@ namespace VideoJaNai.Core
             sb.Append("--slot 1 ");
             sb.Append(English, $"--model-dir \"{paths.ModelsDirectory}\" ");
             sb.Append(English, $"--rife-model-dir \"{paths.RifeModelsDirectory}\" ");
-            sb.Append(English, $"--trtexec \"{paths.TrtexecPath}\" ");
+            // only when there is one: without TensorRT, CUDA runs on its built-in kernels alone
+            if (File.Exists(paths.TrtexecPath))
+            {
+                sb.Append(English, $"--trtexec \"{paths.TrtexecPath}\" ");
+            }
             sb.Append(English, $"--backend {BackendNames.Arg(job.Backend)} ");
             if (job.Device is string device)
             {

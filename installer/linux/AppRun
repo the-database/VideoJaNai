@@ -81,7 +81,9 @@ need_rife=0
 # TensorRT needs an NVIDIA GPU of compute capability 7.5+ (GeForce RTX 20 / GTX 16 series or newer;
 # VideoJaNai.Core's TensorRtGpus.MinComputeCapability). A PC whose NVIDIA GPUs are all older gets no
 # TensorRT install, since it can't run there (the app says why). A driver that can't report
-# compute_cap counts its GPUs as new enough, as before.
+# compute_cap counts its GPUs as new enough, as before. On Linux the CUDA backend needs TensorRT on
+# every GPU for now (aji_encode loads the CUDA runtime from its pack; Platform.CudaNeedsTensorRt), so
+# it is always installed here; once that changes, RTX 30 and newer can run without it.
 TRT_MIN_COMPUTE=75
 trt_gpu() {
     caps="$(nvidia-smi --query-gpu=compute_cap --format=csv,noheader 2>/dev/null)" || return 0

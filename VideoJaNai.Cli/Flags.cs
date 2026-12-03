@@ -18,6 +18,8 @@ namespace VideoJaNai.Cli
         public bool Verbose;
         public bool Check;                 // setup --check
         public bool NoRife;                // setup --no-rife
+        public bool NoTensorRt;            // setup --no-tensorrt
+        public bool TensorRt;              // setup --tensorrt
         public bool Help;
         public bool Version;
         public List<string> Positional { get; } = [];
@@ -29,7 +31,7 @@ namespace VideoJaNai.Cli
             "--reuse-held-frames", "--no-reuse-held-frames", "--native", "--no-native",
             "--stop-on-damage", "--keep-damaged",
             "--temporal-fix-before-upscale", "--rife", "--rife-ensemble", "--rife-after-upscale",
-            "-v", "--verbose", "--check", "--no-rife", "-h", "--help", "-V", "--version",
+            "-v", "--verbose", "--check", "--no-rife", "--no-tensorrt", "--tensorrt", "-h", "--help", "-V", "--version",
         ];
 
         public static Flags Parse(IReadOnlyList<string> args)
@@ -147,7 +149,7 @@ namespace VideoJaNai.Cli
                     case "--height": o.Height = Parsed("a height in pixels, like 1440", Numbers.Int); break;
                     case "--resize-percent": o.ResizePercent = Parsed("a percentage, like 75", Numbers.Int); break;
 
-                    case "--backend": o.Backend = Choice(Options.Backends); break;
+                    case "--backend": o.Backend = Choice(Options.Backends, Options.ParseBackend); break;
                     case "--device": case "--devices": case "--gpu": o.Device = Value(); break;
                     case "--engine-settings": o.EngineSettings = Value(); break;
                     case "--aji-dir": o.AjiDir = Value(); break;
@@ -166,11 +168,17 @@ namespace VideoJaNai.Cli
                     case "-v": case "--verbose": f.Verbose = true; break;
                     case "--check": f.Check = true; break;
                     case "--no-rife": f.NoRife = true; break;
+                    case "--no-tensorrt": f.NoTensorRt = true; break;
+                    case "--tensorrt": f.TensorRt = true; break;
                     case "-h": case "--help": f.Help = true; break;
                     case "-V": case "--version": f.Version = true; break;
                     default:
                         throw new UsageException($"unknown option {key} (see --help)");
                 }
+            }
+            if (f.NoTensorRt && f.TensorRt)
+            {
+                throw new UsageException("give only one of --tensorrt and --no-tensorrt");
             }
             if (o.Height != null && o.ResizePercent != null)
             {

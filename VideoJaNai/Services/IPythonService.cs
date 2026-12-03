@@ -7,6 +7,10 @@ namespace AnimeJaNaiConverterGui.Services
         bool IsInferenceInstalled();
         bool IsTensorRtInstalled();
         bool IsTensorRtRtxInstalled();
+        // libaji's built-in CUDA kernels (aji_cuda), which run without TensorRT on RTX 30 and newer
+        bool IsCudaNativeAvailable();
+        // the user turned the TensorRT component down (the updater's components.json)
+        bool IsTensorRtDeclined();
         bool AreModelsInstalled();
         bool IsFfmpegInstalled();
         string ModelsDirectory { get; }

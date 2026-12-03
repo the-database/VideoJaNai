@@ -54,6 +54,38 @@ namespace VideoJaNai.Core
         public static string TrtexecPath(string inferenceDirectory) =>
             Path.GetFullPath(Path.Join(Read(inferenceDirectory)?.Trt ?? inferenceDirectory, Platform.Exe("trtexec")));
 
+        // libaji's built-in CUDA kernels (aji_cuda, beside libaji in the inference folder): CUDA can
+        // run without TensorRT on the GPUs they support.
+        public static bool CudaNativeInstalled(string inferenceDirectory) =>
+            File.Exists(Path.Join(inferenceDirectory, OperatingSystem.IsWindows() ? "aji_cuda.dll" : "libaji_cuda.so"));
+
+        // What CUDA has here (CudaSupport): TensorRT, or TensorRT-RTX on Windows, counts as engines.
+        public static CudaSupport Cuda(bool tensorRtInstalled, bool tensorRtRtxInstalled, bool nativeInstalled) =>
+            new(tensorRtInstalled || (Platform.TensorRtRtxAvailable && tensorRtRtxInstalled), nativeInstalled, Platform.CudaNeedsTensorRt);
+
+        // The updater's components.json at a tree's root says the user turned the TensorRT component
+        // down ("declined": ["tensorrt"]): setup leaves it out until it's installed on purpose.
+        public static bool TensorRtDeclined(string root)
+        {
+            try
+            {
+                var path = Path.Join(root, "components.json");
+                if (!File.Exists(path))
+                {
+                    return false;
+                }
+                using var doc = JsonDocument.Parse(File.ReadAllText(path));
+                return doc.RootElement.ValueKind == JsonValueKind.Object &&
+                       doc.RootElement.TryGetProperty("declined", out var d) && d.ValueKind == JsonValueKind.Array &&
+                       d.EnumerateArray().Any(e => e.ValueKind == JsonValueKind.String &&
+                                                   string.Equals(e.GetString(), "tensorrt", StringComparison.OrdinalIgnoreCase));
+            }
+            catch (Exception e) when (e is IOException or JsonException or UnauthorizedAccessException)
+            {
+                return false;
+            }
+        }
+
         // TensorRT-RTX (Windows): aji_trtrtx.dll ships with libaji in the inference folder; its runtime
         // is the store's pack, or (an install from before the store) in the inference folder too.
         public static bool TensorRtRtxInstalled(string inferenceDirectory)

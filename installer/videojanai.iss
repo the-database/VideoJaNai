@@ -89,6 +89,9 @@ var
   TooOldGpu: String;  // the NVIDIA GPUs too old for TensorRT (GTX 10-series and older), if any
   TrtPacks: String;   // comma-separated, detected at wizard start (best-effort); includes trt-rtx
                       // (TensorRT-RTX, installed next to TensorRT) on RTX 20 / GTX 16-series and newer
+  TrtSize: String;    // TrtPacks' download size ("2.3 GB"), when known
+  NativeGpu: Boolean; // an NVIDIA GPU that runs CUDA without TensorRT (RTX 30 and newer), where
+                      // TensorRT is recommended; otherwise CUDA needs it (RTX 20 / GTX 16 series)
   RifePack: String;
 
 // Run VideoJaNaiUpdater.exe --recommend (from the given exe path), capturing its KEY=value lines
@@ -119,6 +122,8 @@ begin
       else if key = 'GPU' then GpuName := val
       else if key = 'NVIDIA_TOO_OLD' then TooOldGpu := val
       else if key = 'TRT_PACKS' then TrtPacks := val
+      else if key = 'TRT_SIZE' then TrtSize := val
+      else if key = 'NVIDIA_NATIVE' then NativeGpu := (val = '1')
       else if key = 'RIFE' then RifePack := val;
     end;
   end;
@@ -133,6 +138,8 @@ begin
   HasNvidia := False;
   TooOldGpu := '';
   TrtPacks := '';
+  TrtSize := '';
+  NativeGpu := False;
   RifePack := 'rife';
 
   ExtractTemporaryFile('{#UpdaterExe}');
@@ -145,20 +152,28 @@ begin
     'from VideoJaNai''s App Settings.',
     False, False);
 
-  if HasNvidia and (Pos('trt-rtx', TrtPacks) > 0) then
-    trtLabel := 'Upscaling (TensorRT-RTX, with TensorRT as its fallback) - for ' + GpuName
+  // TensorRT: recommended where the built-in CUDA kernels run (RTX 30 and newer; they can't run
+  // every model), required for CUDA on RTX 20 / GTX 16 series. Checked by default on NVIDIA either way.
+  if HasNvidia and NativeGpu then
+  begin
+    trtLabel := 'TensorRT engines (recommended) - for ' + GpuName + '. Runs the models the built-in CUDA kernels can''t.';
+    if TrtSize <> '' then
+      trtLabel := trtLabel + ' ~' + TrtSize;
+  end
   else if HasNvidia then
-    trtLabel := 'Upscaling (TensorRT) - for ' + GpuName
+    trtLabel := 'TensorRT engines - required for NVIDIA upscaling on ' + GpuName +
+                ' (RTX 20 / GTX 16 series); without it upscaling uses DirectML'
   else if TooOldGpu <> '' then
-    trtLabel := 'Upscaling (TensorRT) - requires an NVIDIA GeForce RTX 20 / GTX 16 series or newer GPU (your ' +
+    trtLabel := 'TensorRT engines - require an NVIDIA GeForce RTX 20 / GTX 16 series or newer GPU (your ' +
                 TooOldGpu + ' uses the built-in DirectML engine)'
   else
-    trtLabel := 'Upscaling (TensorRT) - requires an NVIDIA GPU (your GPU uses the built-in DirectML engine)';
+    trtLabel := 'TensorRT engines - require an NVIDIA GPU (your GPU uses the built-in DirectML engine)';
   CompPage.Add(trtLabel);
   CompPage.Add('RIFE frame interpolation models');
 
   // TensorRT components apply to NVIDIA GPUs only; non-NVIDIA GPUs use the built-in DirectML
   // engine (no downloadable component), so disable and uncheck the TensorRT option for them.
+  // Unticking it on an NVIDIA GPU declines TensorRT (see CurStepChanged).
   CompPage.Values[0] := HasNvidia;
   CompPage.CheckListBox.ItemEnabled[0] := HasNvidia;
   CompPage.Values[1] := True;
@@ -200,7 +215,7 @@ end;
 
 procedure CurStepChanged(CurStep: TSetupStep);
 var
-  failed: Integer;
+  failed, rc: Integer;
 begin
   if CurStep <> ssPostInstall then
     Exit;
@@ -220,7 +235,11 @@ begin
 
   failed := 0;
   if CompPage.Values[0] and (TrtPacks <> '') then
-    failed := failed + InstallPacks(TrtPacks);
+    failed := failed + InstallPacks(TrtPacks)
+  else if HasNvidia and not CompPage.Values[0] then
+    // TensorRT unticked: remember it, so the app's first start and its updates don't install it
+    Exec(ExpandConstant('{app}\{#UpdaterExe}'), '--decline tensorrt', ExpandConstant('{app}'),
+         SW_HIDE, ewWaitUntilTerminated, rc);
   if CompPage.Values[1] and (RifePack <> '') then
     failed := failed + InstallPacks(RifePack);
 

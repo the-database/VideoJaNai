@@ -190,6 +190,11 @@ namespace VideoJaNai.Core
                                : ReadError is string readError ? readError
                                : $"aji_encode failed (exit code {ExitCode})";
 
+        // A failure that may be a model the backend couldn't load (libaji's aji_configure fails before
+        // the first frame): not damage, and not a read error. Where CUDA runs without TensorRT, the
+        // front ends add CudaSupport.NativeOnlyHint to such a failure.
+        public bool MayBeModelFailure => !Written && ExitCode != 0 && !StoppedOnDamage && ReadError is null;
+
         // "Finished with damage in 3 places (12:34, 12:35, 41:02)" for a written video with damage
         // (--on-damage continue), else null
         public string? FinishedWithDamage => Written && Damage.Count > 0 ? DamageText.Finished(Damage) : null;

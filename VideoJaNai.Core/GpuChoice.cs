@@ -7,45 +7,48 @@ namespace VideoJaNai.Core
     // App Settings and the command line's --device both go through these.
     public static class GpuChoice
     {
-        // The GPUs the backend can upscale on: every GPU on DirectML, the NVIDIA ones on TensorRT
-        // and TensorRT-RTX (not those too old for it: EncoderProbe.Gpu.TensorRtCapable). Only GPUs
-        // with an id, so none from an aji_encode without --device. Graphics cards first, integrated
-        // graphics last (otherwise in the probe's order): Windows and Direct3D tell those apart, but
-        // not which of two graphics cards upscales faster.
-        public static IReadOnlyList<EncoderProbe.Gpu> BackendGpus(EncoderProbe? probe, bool directMl) =>
-            probe?.Gpus.Where(g => g.Id != null && (directMl || g.TensorRtCapable))
+        // The GPUs the backend can upscale on: every GPU on DirectML, the NVIDIA ones CUDA can run on
+        // (EncoderProbe.Gpu.CudaUsable: compute capability 7.5+ with TensorRT, 8.0+ on the built-in
+        // CUDA kernels alone; `cuda` null: TensorRT installed). Only GPUs with an id, so none from an
+        // aji_encode without --device. Graphics cards first, integrated graphics last (otherwise in
+        // the probe's order): Windows and Direct3D tell those apart, but not which of two graphics
+        // cards upscales faster.
+        public static IReadOnlyList<EncoderProbe.Gpu> BackendGpus(EncoderProbe? probe, bool directMl, CudaSupport? cuda = null) =>
+            probe?.Gpus.Where(g => g.Id != null && (directMl || g.CudaUsable(cuda ?? CudaSupport.Engines)))
                 .OrderBy(g => g.Integrated == true).ToList()
             ?? [];
 
         // The saved choice when the backend can use it, else null (Auto: no --device).
-        public static EncoderProbe.Gpu? Chosen(EncoderProbe? probe, bool directMl, string? id, string? name, int position) =>
+        public static EncoderProbe.Gpu? Chosen(EncoderProbe? probe, bool directMl, string? id, string? name, int position,
+                                               CudaSupport? cuda = null) =>
             probe is EncoderProbe p &&
             EncoderProbe.Find(p.Gpus, id, name, position) is EncoderProbe.Gpu g &&
-            BackendGpus(probe, directMl).Contains(g)
+            BackendGpus(probe, directMl, cuda).Contains(g)
                 ? g : null;
 
-        // The GPU Auto upscales on, when the probe can tell: DirectML's default GPU, or on TensorRT
-        // the only NVIDIA GPU (with several, CUDA picks the fastest, which the probe doesn't know).
-        public static EncoderProbe.Gpu? Auto(EncoderProbe? probe, bool directMl)
+        // The GPU Auto upscales on, when the probe can tell: DirectML's default GPU, or on CUDA the
+        // only NVIDIA GPU it can run on (with several, CUDA picks the fastest, which the probe doesn't
+        // know).
+        public static EncoderProbe.Gpu? Auto(EncoderProbe? probe, bool directMl, CudaSupport? cuda = null)
         {
-            var gpus = BackendGpus(probe, directMl);
+            var gpus = BackendGpus(probe, directMl, cuda);
             return directMl
                 ? (probe?.DefaultGpu is EncoderProbe.Gpu d && gpus.Contains(d) ? d : null)
                 : (gpus.Count == 1 ? gpus[0] : null);
         }
 
-        // aji_encode's --device: the chosen GPU, else none (Auto). On TensorRT, Auto lets CUDA pick its
-        // fastest GPU, which could be one too old for TensorRT next to a newer card: then the one GPU
-        // TensorRT can run on is named. (With several of those it stays CUDA's pick, as
-        // before; App Settings can choose one.)
-        public static string? Device(EncoderProbe? probe, bool directMl, EncoderProbe.Gpu? chosen) =>
+        // aji_encode's --device: the chosen GPU, else none (Auto). On CUDA, Auto lets CUDA pick its
+        // fastest GPU, which could be one CUDA can't run on next to one it can (too old, or an RTX 20
+        // series GPU without TensorRT next to an RTX 30): then the one GPU it can run on is named.
+        // (With several of those it stays CUDA's pick, as before; App Settings can choose one.)
+        public static string? Device(EncoderProbe? probe, bool directMl, EncoderProbe.Gpu? chosen, CudaSupport? cuda = null) =>
             chosen?.Id
-            ?? (!directMl && probe != null && probe.Gpus.Any(g => g.Vendor == EncoderGroup.Nvidia && !g.TensorRtCapable) &&
-                BackendGpus(probe, directMl) is [var only]
+            ?? (!directMl && probe != null && probe.Gpus.Any(g => g.Vendor == EncoderGroup.Nvidia && !g.CudaUsable(cuda ?? CudaSupport.Engines)) &&
+                BackendGpus(probe, directMl, cuda) is [var only]
                     ? only.Id : null);
 
         // The vendor of the GPU that does the upscale: the chosen one, else Auto's, which is an
-        // NVIDIA card on TensorRT and the probe's default GPU on DirectML (null when it can't tell).
+        // NVIDIA card on CUDA and the probe's default GPU on DirectML (null when it can't tell).
         public static EncoderGroup? InferenceVendor(EncoderProbe? probe, bool directMl, EncoderProbe.Gpu? chosen) =>
             chosen is EncoderProbe.Gpu g ? g.Vendor
             : !directMl ? EncoderGroup.Nvidia : probe?.DefaultGpuVendor;

@@ -48,14 +48,16 @@ namespace AnimeJaNaiConverterGui.Services
         public static string Exe(string stem) => OperatingSystem.IsWindows() ? stem + ".exe" : stem;
         public string ConfPath => Path.Join(AnimeJaNaiDirectory, "animejanai.conf");
 
-        // "Installed" means the engine can actually run: aji_encode (slim core) AND the TensorRT
-        // runtime (trtexec, which ships in the downloadable trt-runtime component pack, not the
-        // core). Checking only aji_encode would always be true post-install and the first-run
-        // --auto component fallback would never fire when the packs are missing.
+        // "Installed" means the updater's hardware setup ran: aji_encode (slim core) AND either the
+        // TensorRT runtime (trtexec, which ships in the downloadable trt-runtime component pack, not
+        // the core; an install from before components.json) or components.json. Checking only
+        // aji_encode would always be true post-install and the first-run --auto component fallback
+        // would never fire when the packs are missing.
         //
-        // Non-NVIDIA GPUs never get the TensorRT packs (they run on DirectML, which ships in the
-        // core), so once the updater has done its hardware setup (components.json) the install is
-        // complete without trtexec; otherwise --auto would re-run on every launch.
+        // TensorRT is optional (non-NVIDIA GPUs run on DirectML, RTX 30 and newer on the core's
+        // built-in CUDA kernels, and it can be turned down), so once the updater has done its
+        // hardware setup (components.json, which also keeps a decline) the install is complete
+        // without trtexec; otherwise --auto would re-run on every launch.
         public bool IsInferenceInstalled() => File.Exists(AjiEncodePath) &&
             (IsTensorRtInstalled() || File.Exists(Path.Join(BackendDirectory, "components.json")));
 
@@ -63,6 +65,8 @@ namespace AnimeJaNaiConverterGui.Services
         // the trt-rtx component (Windows): aji_trtrtx.dll and the TensorRT-RTX runtime (the store's pack,
         // or in the inference folder)
         public bool IsTensorRtRtxInstalled() => RuntimePacks.TensorRtRtxInstalled(InferenceDirectory);
+        public bool IsCudaNativeAvailable() => RuntimePacks.CudaNativeInstalled(InferenceDirectory);
+        public bool IsTensorRtDeclined() => RuntimePacks.TensorRtDeclined(BackendDirectory);
         public bool AreModelsInstalled() => Directory.Exists(ModelsDirectory) && Directory.GetFiles(ModelsDirectory).Length > 0;
         public bool IsFfmpegInstalled() => File.Exists(FfmpegPath);
 

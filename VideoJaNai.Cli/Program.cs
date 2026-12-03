@@ -17,16 +17,19 @@ namespace VideoJaNai.Cli
 
         static string Help => $$"""
 videojanai {{Version}}: anime video upscaling from the command line, the command-line counterpart of
-VideoJaNai (TensorRT, also TensorRT-RTX and DirectML on Windows), through aji_encode and libaji.
+VideoJaNai (CUDA on NVIDIA GPUs, also DirectML on Windows), through aji_encode and libaji.
 
 Usage:
   videojanai [inputs...] [options]       upscale (settings from {{Config.FileName}} and/or flags)
   videojanai init [file]                 write a commented {{Config.FileName}} to start from
   videojanai devices                     list the GPUs (the numbers --device takes) and encoders
-  videojanai setup [--no-rife] [--check] download what this PC needs (the GPU runtime and the RIFE
-                                         models), next to the program; run it again after an
-                                         update (--progress lines: also report on stdout for
-                                         programs)
+  videojanai setup [--no-rife] [--no-tensorrt | --tensorrt] [--check]
+                                         download what this PC needs (TensorRT for NVIDIA GPUs and
+                                         the RIFE models), next to the program; run it again after
+                                         an update (--progress lines: also report on stdout for
+                                         programs). --no-tensorrt leaves TensorRT out from now on
+                                         (RTX 30 and newer run on the built-in CUDA kernels;
+                                         models they can't run fail); --tensorrt installs it again
 
 With no inputs on the command line, [input] path from the settings file is used. The settings file
 is -c <file>, else {{Config.FileName}} in the current folder, else next to the program; flags
@@ -58,7 +61,7 @@ Upscaling (one of; default: --preset balanced):
                             drawing, a still shot) reuses the previous frame's upscale: faster,
                             the same-looking output (not with RIFE or the temporal fix)
   --no-native               TensorRT engines for every model. By default models run on built-in
-                            GPU kernels on RTX 30 and newer (faster, nothing to build)
+                            CUDA kernels on RTX 30 and newer (faster, nothing to build)
 Source:
   --deinterlace <d>         off (default) | ivtc (telecined film) | bwdif (interlaced video)
   --square-pixels <s>       off (default) | before | after the upscale (DVD, DV)
@@ -77,8 +80,10 @@ Encoding:
   --pix-fmt <f>             yuv420p10 (default) | yuv420p | yuv444p10 | yuv444p (4:4:4: CPU encoders)
   --height <px>             final height after upscaling    --resize-percent <n>   or a percentage
 GPU:
-  --backend <b>             auto (default: TensorRT-RTX where installed, else TensorRT on NVIDIA,
-                            else DirectML) | tensorrt | tensorrt-rtx | directml
+  --backend <b>             auto (default: CUDA on NVIDIA, else DirectML) | cuda | directml.
+                            CUDA runs models on built-in CUDA kernels (RTX 30 and newer) and the
+                            rest on TensorRT engines (TensorRT-RTX where it's installed for the
+                            GPU); tensorrt | tensorrt-rtx: CUDA with that engine fallback
   --device <d>              auto (default) | a GPU number from `videojanai devices` | its name
   --engine-settings "<f>"   TensorRT engine build flags (trtexec style)
   --aji-dir <dir>           a VideoJaNai animejanai folder to run (default: next to the program,
@@ -206,18 +211,15 @@ Output:
             }
             var probe = EncoderProbe.Parse(await install.ProbeAsync(fresh: true))?.WithNvidia(Nvml.Gpus)
                         ?? throw new RunException("this aji_encode can't list GPUs (--probe-encoders); update VideoJaNai");
+            var cuda = install.Cuda;
             Console.Out.WriteLine("GPUs (the number is what --device takes):");
             for (var i = 0; i < probe.Gpus.Count; i++)
             {
                 var g = probe.Gpus[i];
                 var backends = new List<string>();
-                if (g.TensorRtCapable)
+                if (g.CudaUsable(cuda))
                 {
-                    backends.Add("TensorRT");
-                    if (Platform.TensorRtRtxAvailable)
-                    {
-                        backends.Add("TensorRT-RTX");
-                    }
+                    backends.Add("CUDA");
                 }
                 if (Platform.DirectMlAvailable)
                 {
@@ -232,10 +234,21 @@ Output:
                 {
                     tags.Add("integrated");
                 }
-                if (g.Vendor == EncoderGroup.Nvidia && !g.TensorRtCapable && g.Nvidia is NvidiaGpu old)
+                if (g.Vendor == EncoderGroup.Nvidia)
                 {
-                    // TensorRT needs compute capability 7.5+ (GeForce RTX 20 / GTX 16 series or newer)
-                    tags.Add($"too old for TensorRT: compute {old.ComputeCapability}, it needs {TensorRtGpus.MinText}");
+                    switch (cuda.StateOf(g.Nvidia))
+                    {
+                        // CUDA needs compute capability 7.5+ (GeForce RTX 20 / GTX 16 series or newer)
+                        case CudaState.TooOld:
+                            tags.Add($"too old for CUDA: compute {g.Nvidia!.ComputeCapability}, it needs {TensorRtGpus.MinText}");
+                            break;
+                        case CudaState.NeedsTensorRt:
+                            tags.Add("CUDA needs TensorRT here: `videojanai setup --tensorrt`");
+                            break;
+                        case CudaState.NativeOnly:
+                            tags.Add("built-in CUDA kernels only: TensorRT isn't installed");
+                            break;
+                    }
                 }
                 var tagText = tags.Count > 0 ? $" ({string.Join(", ", tags)})" : "";
                 Console.Out.WriteLine($"  {i}  {EncoderProbe.Label(probe.Gpus, g)}{tagText}: {(backends.Count > 0 ? string.Join(", ", backends) : "none")}");
@@ -270,6 +283,11 @@ Output:
             {
                 throw new RunException(Install.StoreMissingText(missing));
             }
+            // On Linux, CUDA needs TensorRT for now (Platform.CudaNeedsTensorRt)
+            if (f.NoTensorRt && Platform.CudaNeedsTensorRt)
+            {
+                throw new RunException("--no-tensorrt isn't available on Linux yet: upscaling there needs TensorRT");
+            }
             var args = new List<string> { "--auto" };
             var o = f.Options;
             if (o.Backend == "directml")
@@ -287,8 +305,27 @@ Output:
                           ?? throw new RunException($"no GPU '{t}' (see `videojanai devices`)");
                 args.AddRange(["--gpus", gpu.TensorRtCapable && gpu.Id != null ? gpu.Id : "none"]);
             }
-            // RIFE: wanted, or left out even on a fresh folder (where the updater preselects it)
-            args.AddRange([f.NoRife ? "--exclude" : "--include", "rife"]);
+            // RIFE: wanted, or left out even on a fresh folder (where the updater preselects it).
+            // TensorRT: as before unless turned down (--no-tensorrt, which the updater remembers, so a
+            // later setup leaves it out too) or wanted again (--tensorrt).
+            List<string> include = [], exclude = [];
+            (f.NoRife ? exclude : include).Add("rife");
+            if (f.NoTensorRt)
+            {
+                exclude.Add("tensorrt");
+            }
+            else if (f.TensorRt)
+            {
+                include.Add("tensorrt");
+            }
+            if (include.Count > 0)
+            {
+                args.AddRange(["--include", string.Join(",", include)]);
+            }
+            if (exclude.Count > 0)
+            {
+                args.AddRange(["--exclude", string.Join(",", exclude)]);
+            }
             if (f.Check)
             {
                 args.Add("--check");

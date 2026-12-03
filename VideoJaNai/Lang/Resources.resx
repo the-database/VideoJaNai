@@ -142,7 +142,7 @@
     <value>Use native GPU kernels</value>
   </data>
   <data name="UseNativeKernelsDescription" xml:space="preserve">
-    <value>On RTX 30 and newer GPUs, models run on built-in GPU kernels instead of TensorRT engines: faster, and nothing to build before the first video. Turn this off to use TensorRT engines for every model, for example if a model's output looks wrong or fails. On by default.</value>
+    <value>On RTX 30 and newer GPUs, models run on built-in CUDA kernels instead of TensorRT engines: faster, and nothing to build before the first video. Turn this off to use TensorRT engines for every model, for example if a model's output looks wrong or fails. On by default. Without TensorRT installed, the built-in kernels are all there is.</value>
   </data>
   <data name="ReuseHeldFramesNotWithRifeText" xml:space="preserve">
     <value>Not used with interpolation.</value>
@@ -415,16 +415,16 @@
     <value>Upscaling</value>
   </data>
   <data name="UpscalingBackendDescriptionDirectMl" xml:space="preserve">
-    <value>Works on any DirectX 12 GPU (NVIDIA, AMD, Intel) but slower than TensorRT. Output is 4:2:0. ONNX models must be opset 21 or lower (higher opsets fall back to the CPU, which is extremely slow).</value>
+    <value>Works on any DirectX 12 GPU (NVIDIA, AMD, Intel) but slower than CUDA. Output is 4:2:0. ONNX models must be opset 21 or lower (higher opsets fall back to the CPU, which is extremely slow).</value>
   </data>
   <data name="UpscalingBackendDescriptionNcnn" xml:space="preserve">
     <value>Compatible with NVIDIA, AMD, and Intel GPUs but typically slower than DirectML. Supports fp32 ONNX models only.</value>
   </data>
   <data name="UpscalingBackendDescriptionTensorRt" xml:space="preserve">
-    <value>Fastest option but NVIDIA only. Supports fp16 and fp32 ONNX models. fp16 models are recommended for faster performance and reduced VRAM usage without any loss in quality. The initial engine generation may require several minutes but only needs to be done once.</value>
+    <value>Supports fp16 and fp32 ONNX models; fp16 is faster and uses less VRAM with no loss in quality. Building an engine can take several minutes, once per model and size.</value>
   </data>
   <data name="UpscalingBackendDescriptionTensorRtRtx" xml:space="preserve">
-    <value>NVIDIA only. The default on GeForce RTX 20 / GTX 16 series and newer GPUs, where its component is installed automatically. Builds engines in seconds instead of minutes, without trtexec. Output is equivalent to TensorRT's but not bit-identical. If it can't start or build an engine, upscaling falls back to TensorRT automatically. On other GPUs, install the TensorRT-RTX component from App Settings &gt; Components.</value>
+    <value>The default on GeForce RTX 20 / GTX 16 series and newer GPUs, where its component is installed with TensorRT. Builds engines in seconds instead of minutes. Output is equivalent to TensorRT's but not bit-identical. If it can't start or build an engine, TensorRT takes over. On other GPUs, install the TensorRT-RTX component from App Settings &gt; Components.</value>
   </data>
   <data name="UpscalingBackendLabel" xml:space="preserve">
     <value>Backend</value>
@@ -641,5 +641,17 @@
   </data>
   <data name="TensorRtRtxComponentsMissingText" xml:space="preserve">
     <value>TensorRT-RTX needs these components: {0}. Install them in App Settings &gt; Components, or select another backend.</value>
+  </data>
+  <data name="UpscalingBackendDescriptionCuda" xml:space="preserve">
+    <value>Fastest option, NVIDIA only. On RTX 30 and newer GPUs, models run on built-in CUDA kernels; models they can't run, and every model on RTX 20 / GTX 16 series GPUs, run on TensorRT engines (the engine fallback).</value>
+  </data>
+  <data name="EngineFallbackLabel" xml:space="preserve">
+    <value>Engine fallback</value>
+  </data>
+  <data name="EngineFallbackDescription" xml:space="preserve">
+    <value>The engines CUDA uses for the models its built-in kernels can't run. Auto: TensorRT-RTX where it's installed and the default for your GPU, else TensorRT.</value>
+  </data>
+  <data name="EngineFallbackAutoLabel" xml:space="preserve">
+    <value>Auto</value>
   </data>
 </root>

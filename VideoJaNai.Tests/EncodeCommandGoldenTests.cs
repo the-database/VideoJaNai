@@ -22,6 +22,8 @@ namespace VideoJaNai.Tests
             public bool IsInferenceInstalled() => true;
             public bool IsTensorRtInstalled() => true;
             public bool IsTensorRtRtxInstalled() => true;
+            public bool IsCudaNativeAvailable() => true;
+            public bool IsTensorRtDeclined() => false;
             public bool AreModelsInstalled() => true;
             public bool IsFfmpegInstalled() => true;
             public string BackendDirectory => root;
@@ -61,6 +63,9 @@ namespace VideoJaNai.Tests
             _sourceModels = Path.Join(dir!.FullName, "BuildVideoJaNai", "onnx");
             var service = new TempPythonService(_root);
             Directory.CreateDirectory(service.ModelsDirectory);
+            // TensorRT installed: aji_encode gets --trtexec only when it's there
+            Directory.CreateDirectory(service.InferenceDirectory);
+            File.WriteAllText(service.TrtexecPath, "");
             foreach (var f in Directory.GetFiles(_sourceModels, "temporalfix_*.onnx"))
             {
                 File.Copy(f, Path.Join(service.ModelsDirectory, Path.GetFileName(f)));
@@ -147,20 +152,21 @@ namespace VideoJaNai.Tests
         }
 
         [Fact]
-        public void DefaultWorkflowOnTensorRt()
+        public void DefaultWorkflowOnCuda()
         {
-            var (vm, wf) = Create(vm => vm.SetBackendTensorRt());
+            var (vm, wf) = Create(vm => { vm.SetBackendCuda(); vm.SetFallbackTensorRt(); });
             wf.UpscaleSettings[0].OnnxModelPath = Model(HdBalanced);
-            Check("default-tensorrt", Render(vm, "C:/in/ep01.mkv", "C:/out/ep01-animejanai.mkv"));
+            Check("default-cuda", Render(vm, "C:/in/ep01.mkv", "C:/out/ep01-animejanai.mkv"));
         }
 
         [Fact]
-        public void ProbedGpuAndEncoderOnTensorRt()
+        public void ProbedGpuAndEncoderOnCuda()
         {
             var (vm, wf) = Create(vm =>
             {
                 vm.EncoderProbeOutput = Probe;
-                vm.SetBackendTensorRt();
+                vm.SetBackendCuda();
+                vm.SetFallbackTensorRt();
                 vm.SelectedGpuChoiceIndex = 1;
             });
             wf.UpscaleSettings[0].OnnxModelPath = Model(Sd);
@@ -170,14 +176,14 @@ namespace VideoJaNai.Tests
             wf.ReuseHeldFrames = false;
             wf.FinalResizeFactor = 150;
             wf.TrtEngineSettings = "--builderOptimizationLevel=3 --minShapes=input:1x3x8x8 --optShapes=input:1x3x1080x1920 --maxShapes=input:1x3x1080x1920 --skipInference";
-            Check("probed-gpu-tensorrt", Render(vm, "C:/in/ep01.mkv", "C:/out/ep01.mkv"));
+            Check("probed-gpu-cuda", Render(vm, "C:/in/ep01.mkv", "C:/out/ep01.mkv"));
         }
 
         [Fact]
         public void ChainWithRifeAndSourceOptionsOnTensorRtRtx()
         {
             Assert.SkipUnless(OperatingSystem.IsWindows(), "TensorRT-RTX is Windows only");
-            var (vm, wf) = Create(vm => vm.SetBackendTensorRtRtx());
+            var (vm, wf) = Create(vm => { vm.SetBackendCuda(); vm.SetFallbackTensorRtRtx(); });
             wf.UpscaleSettings[0].OnnxModelPath = Model(Sd);
             wf.UpscaleSettings[0].ResizeHeightBeforeUpscale = 540;
             wf.UpscaleSettings.Add(new UpscaleModel { OnnxModelPath = Model(HdBalanced), ResizeFactorBeforeUpscale = 75, TemporalSceneThreshold = 0.2M });
@@ -217,12 +223,12 @@ namespace VideoJaNai.Tests
         [Fact]
         public void TemporalFixOnlyWithUpscaleOff()
         {
-            var (vm, wf) = Create(vm => vm.SetBackendTensorRt());
+            var (vm, wf) = Create(vm => { vm.SetBackendCuda(); vm.SetFallbackTensorRt(); });
             wf.UpscaleSettings[0].OnnxModelPath = Model(HdBalanced);
             wf.EnableUpscale = false;
             wf.EnableTemporalFix = true;
             wf.FfmpegVideoSettings = EncoderPresets.Ffv1.Settings;
-            Check("temporalfix-only-tensorrt", Render(vm, "C:/in/x.mkv", "C:/out/x.mkv"));
+            Check("temporalfix-only-cuda", Render(vm, "C:/in/x.mkv", "C:/out/x.mkv"));
         }
     }
 }

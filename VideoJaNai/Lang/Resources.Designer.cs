@@ -1631,5 +1631,42 @@ namespace VideoJaNai.Lang {
                 return ResourceManager.GetString("TensorRtRtxComponentsMissingText", resourceCulture);
             }
         }
+    
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Fastest option, NVIDIA only. ...
+        /// </summary>
+        public static string UpscalingBackendDescriptionCuda {
+            get {
+                return ResourceManager.GetString("UpscalingBackendDescriptionCuda", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Engine fallback.
+        /// </summary>
+        public static string EngineFallbackLabel {
+            get {
+                return ResourceManager.GetString("EngineFallbackLabel", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to The engines CUDA uses for the models its built-in kernels can&apos;t run. ...
+        /// </summary>
+        public static string EngineFallbackDescription {
+            get {
+                return ResourceManager.GetString("EngineFallbackDescription", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Auto.
+        /// </summary>
+        public static string EngineFallbackAutoLabel {
+            get {
+                return ResourceManager.GetString("EngineFallbackAutoLabel", resourceCulture);
+            }
+        }
     }
 }

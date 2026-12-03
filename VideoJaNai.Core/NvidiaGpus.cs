@@ -114,6 +114,122 @@ namespace VideoJaNai.Core
             ((major == 7 && minor == 5) || (major == 8 && (minor == 6 || minor == 9)) || major >= 12);
     }
 
+    // How the CUDA backend can run on an NVIDIA GPU of this PC.
+    public enum CudaState
+    {
+        // TensorRT (or TensorRT-RTX) is installed: the built-in CUDA kernels first, engines for the rest
+        Full,
+        // no TensorRT, on an RTX 30 series or newer GPU: the built-in CUDA kernels alone; a model they
+        // can't run fails
+        NativeOnly,
+        // no TensorRT, and the built-in kernels can't run here (an RTX 20 / GTX 16 series GPU, a GPU
+        // whose compute capability isn't known, or a platform where CUDA needs TensorRT)
+        NeedsTensorRt,
+        // older than compute capability 7.5: CUDA can't run here
+        TooOld,
+        // no NVIDIA GPU detected, and no TensorRT
+        NoNvidia,
+    }
+
+    // What CUDA has on this install: TensorRT engines (TensorRT, or TensorRT-RTX on Windows), and the
+    // built-in CUDA kernels (aji_cuda beside libaji). TensorRtRequired: the platform's CUDA needs the
+    // TensorRT component anyway (Platform.CudaNeedsTensorRt). The minimum GPU follows: compute
+    // capability 7.5 with engines, 8.0 on the built-in kernels alone.
+    public sealed record CudaSupport(bool EnginesInstalled, bool NativeAvailable, bool TensorRtRequired = false)
+    {
+        // libaji's built-in CUDA kernels run on Ampere (GeForce RTX 30 series) and newer.
+        public static readonly (int Major, int Minor) NativeMinComputeCapability = (8, 0);
+
+        // TensorRT installed, as before the built-in kernels could run alone.
+        public static CudaSupport Engines { get; } = new(true, false);
+
+        // Shown where CUDA runs without TensorRT, and added to a failed model's message there.
+        public const string NativeOnlyNote = "TensorRT isn't installed; models the built-in CUDA kernels can't run will fail.";
+        public const string NativeOnlyHint = "Installing TensorRT runs models the built-in CUDA kernels can't.";
+
+        public bool NativeUsable => NativeAvailable && !TensorRtRequired;
+
+        // The oldest GPU CUDA runs on here, or null when it can't run at all.
+        public (int Major, int Minor)? MinComputeCapability =>
+            EnginesInstalled ? TensorRtGpus.MinComputeCapability : NativeUsable ? NativeMinComputeCapability : null;
+
+        // The CUDA kernels alone: no engines, and the kernels can run.
+        public bool NativeOnly => !EnginesInstalled && NativeUsable;
+
+        // A GPU (null: an NVIDIA GPU whose compute capability isn't known, which counts as one
+        // TensorRT runs on, as before).
+        public CudaState StateOf(NvidiaGpu? gpu)
+        {
+            if (gpu is null)
+            {
+                return EnginesInstalled ? CudaState.Full : CudaState.NeedsTensorRt;
+            }
+            if (!gpu.TensorRtCapable)
+            {
+                return CudaState.TooOld;
+            }
+            if (EnginesInstalled)
+            {
+                return CudaState.Full;
+            }
+            return NativeUsable && (gpu.Major, gpu.Minor).CompareTo(NativeMinComputeCapability) >= 0
+                ? CudaState.NativeOnly : CudaState.NeedsTensorRt;
+        }
+
+        public static bool IsUsable(CudaState state) => state is CudaState.Full or CudaState.NativeOnly;
+
+        public bool Usable(NvidiaGpu? gpu) => IsUsable(StateOf(gpu));
+
+        // This PC's: the best of its GPUs' (CUDA picks a GPU it can use). No NVIDIA GPU detected:
+        // Full with TensorRT installed (NVML may just be missing), as before.
+        public CudaState State(IReadOnlyList<NvidiaGpu> gpus)
+        {
+            if (gpus.Count == 0)
+            {
+                return EnginesInstalled ? CudaState.Full : CudaState.NoNvidia;
+            }
+            var states = gpus.Select(StateOf).ToList();
+            return states.Contains(CudaState.Full) ? CudaState.Full
+                 : states.Contains(CudaState.NativeOnly) ? CudaState.NativeOnly
+                 : states.Contains(CudaState.NeedsTensorRt) ? CudaState.NeedsTensorRt
+                 : CudaState.TooOld;
+        }
+
+        // Why CUDA can't run on any of these GPUs (what to do is the caller's to add); null when it
+        // can on one of them, or when there's no NVIDIA GPU.
+        public string? ProblemText(IReadOnlyList<NvidiaGpu> gpus) => State(gpus) switch
+        {
+            CudaState.TooOld => TensorRtGpus.TooOldText(gpus, "CUDA"),
+            CudaState.NeedsTensorRt => NeedsTensorRtText(gpus.Where(g => StateOf(g) == CudaState.NeedsTensorRt).ToList()),
+            _ => null,
+        };
+
+        // Why CUDA can't run on this GPU, or null when it can.
+        public string? ProblemText(NvidiaGpu gpu) => StateOf(gpu) switch
+        {
+            CudaState.TooOld => TensorRtGpus.TooOldText(gpu, "CUDA"),
+            CudaState.NeedsTensorRt => NeedsTensorRtText([gpu]),
+            _ => null,
+        };
+
+        // "NVIDIA GeForce RTX 2080 needs the TensorRT component for CUDA: the built-in CUDA kernels
+        // need an RTX 30 series or newer GPU."
+        public string NeedsTensorRtText(IReadOnlyList<NvidiaGpu> gpus)
+        {
+            if (TensorRtRequired)
+            {
+                return "On Linux, CUDA needs the TensorRT component for now.";
+            }
+            if (!NativeAvailable || gpus.Count == 0)
+            {
+                return "CUDA needs the TensorRT component here.";
+            }
+            var names = string.Join(" and ", gpus.Select(g => g.Name).Distinct());
+            return $"{names} {(gpus.Count == 1 ? "needs" : "need")} the TensorRT component for CUDA: " +
+                   "the built-in CUDA kernels need an RTX 30 series or newer GPU.";
+        }
+    }
+
     // NVIDIA GPU detection through NVML, which ships in the NVIDIA driver (nvml.dll on Windows,
     // libnvidia-ml.so.1 on Linux), loaded at run time: no driver, no NVIDIA GPU.
     public static unsafe class Nvml

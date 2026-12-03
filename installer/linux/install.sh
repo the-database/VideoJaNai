@@ -35,7 +35,7 @@ cat > "$APPS/videojanai.desktop" <<EOF
 [Desktop Entry]
 Type=Application
 Name=VideoJaNai
-Comment=Upscale videos with ONNX models on NVIDIA TensorRT
+Comment=Upscale videos with ONNX models on NVIDIA GPUs (CUDA)
 Exec=$APP
 TryExec=$APP
 Path=$HERE

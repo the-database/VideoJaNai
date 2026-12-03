@@ -110,14 +110,17 @@ height =
 percent =
 
 [gpu]
-; auto (default), tensorrt, tensorrt-rtx or directml (tensorrt-rtx and directml: Windows only)
+; auto (default), cuda or directml (Windows only). cuda runs on NVIDIA GPUs: built-in CUDA kernels
+; (RTX 30 and newer), TensorRT engines for the rest. tensorrt or tensorrt-rtx (Windows only): cuda
+; with that engine fallback.
 backend =
 ; auto (default), or a GPU number from `videojanai devices` (or its name)
 device =
 ; TensorRT engine build flags (trtexec style). Empty: the default.
 engine_settings =
-; On RTX 30 and newer GPUs, models run on built-in GPU kernels instead of TensorRT engines.
-; no: TensorRT engines for every model (yes or no; default yes; not used with DirectML).
+; On RTX 30 and newer GPUs, models run on built-in CUDA kernels instead of TensorRT engines.
+; no: TensorRT engines for every model (yes or no; default yes; not used with DirectML, or
+; without TensorRT).
 native =
 ; Where aji_encode's animejanai folder is (empty: next to the program, else an installed
 ; VideoJaNai's).
@@ -236,7 +239,7 @@ aji_folder =
                         }
                         break;
                     case "gpu":
-                        o.Backend = r.Choice("backend", Options.Backends);
+                        o.Backend = r.Choice("backend", Options.Backends, Options.ParseBackend);
                         o.Device = r.String("device");
                         o.EngineSettings = r.String("engine_settings");
                         o.Native = r.Switch("native");

@@ -29,6 +29,9 @@ namespace VideoJaNai.ViewModels
         // starts a session with the current settings (and names the video), or says why it can't
         private readonly Func<(PreviewSession? session, string? error, string? title)> _startSession;
         private readonly Action<string> _log;
+        // added to "the preview stopped" when it stopped before its first frame (a model that
+        // couldn't load, say): how to fix that, or null
+        private readonly Func<string?>? _failureHint;
         private PreviewSession? _session;
         private long _requestId;
         private long _shownPtsMs = -1;
@@ -55,10 +58,12 @@ namespace VideoJaNai.ViewModels
         /// <summary>Shown while the session builds an engine (set per backend by the session's starter).</summary>
         public string BuildingEngineText { get; set; } = Resources.PreviewBuildingEngineText;
 
-        public PreviewWindowViewModel(Func<(PreviewSession? session, string? error, string? title)> startSession, Action<string> log)
+        public PreviewWindowViewModel(Func<(PreviewSession? session, string? error, string? title)> startSession, Action<string> log,
+                                      Func<string?>? failureHint = null)
         {
             _startSession = startSession;
             _log = log;
+            _failureHint = failureHint;
         }
 
         private string _title = Resources.PreviewWindowTitle;
@@ -239,9 +244,12 @@ namespace VideoJaNai.ViewModels
             {
                 if (_session != session) return;   // replaced or closed on purpose
                 _session = null;
+                var neverReady = !IsReady;
                 IsReady = false;
                 StopPlayback();
-                StatusText = Resources.PreviewStoppedText;
+                StatusText = neverReady && _failureHint?.Invoke() is string hint
+                    ? $"{Resources.PreviewStoppedText} {hint}"
+                    : Resources.PreviewStoppedText;
             });
         }
 
