@@ -1,7 +1,7 @@
 # videojanai
 
-Anime video upscaling from the command line, with ONNX models on TensorRT (also TensorRT-RTX and
-DirectML on Windows), temporal fix and RIFE frame interpolation. The command-line counterpart of
+Anime video upscaling from the command line, with ONNX models on CUDA (NVIDIA; also DirectML on
+Windows), temporal fix and RIFE frame interpolation. The command-line counterpart of
 [VideoJaNai](https://github.com/the-database/VideoJaNai): the same engine
 ([libaji](https://github.com/the-database/animejanai-inference)'s `aji_encode`), the same components
 and the same settings code (`VideoJaNai.Core`), so a workflow runs the same in both.
@@ -18,8 +18,11 @@ and the same settings code (`VideoJaNai.Core`), so a workflow runs the same in b
 1. Download `videojanai-windows-x64.zip` or `videojanai-linux-x64.tar.zst` from
    [VideoJaNai's releases](https://github.com/the-database/VideoJaNai/releases) and unpack it anywhere.
 2. Run `videojanai setup`. It detects the GPU and downloads what this PC needs into the same folder:
-   - the TensorRT runtime and the engine-builder kernels for your GPU's generation (NVIDIA);
-   - TensorRT-RTX (Windows, RTX 20 / GTX 16 series and newer);
+   - TensorRT: its runtime and the engine-builder kernels for your GPU's generation (NVIDIA), and
+     TensorRT-RTX (Windows, RTX 20 / GTX 16 series and newer). Leave it out with `--no-tensorrt`
+     (later setups remember that; `--tensorrt` installs it again): RTX 30 and newer then run on
+     the built-in CUDA kernels alone, and a model they can't run fails. RTX 20 / GTX 16 series
+     GPUs need TensorRT;
    - the RIFE models (skip them with `--no-rife`).
 
    DirectML (Windows, any GPU) and the AnimeJaNai models ship in the archive. `videojanai setup
@@ -28,9 +31,10 @@ and the same settings code (`VideoJaNai.Core`), so a workflow runs the same in b
    fetches what changed.
 3. Run `videojanai <video>`.
 
-All you need beforehand is a GPU driver. TensorRT needs an NVIDIA GeForce RTX 20 / GTX 16 series or
-newer GPU (compute capability 7.5+); older NVIDIA GPUs (GTX 10-series and earlier) run on DirectML,
-as other GPUs do. On Linux, videojanai runs on TensorRT only, so it needs such a GPU and its driver.
+All you need beforehand is a GPU driver. CUDA needs an NVIDIA GeForce RTX 20 / GTX 16 series or
+newer GPU (compute capability 7.5+; 8.0+, RTX 30 and newer, without TensorRT); older NVIDIA GPUs
+(GTX 10-series and earlier) run on DirectML, as other GPUs do. On Linux, videojanai runs on CUDA
+only, so it needs such a GPU and its driver.
 
 On Windows the TensorRT runtime and the GPU kernels go inside the folder (`animejanai\runtime`), so
 it can be moved or copied to another PC. A folder that already had them in the shared folder from an
@@ -134,16 +138,18 @@ settings file) upscales every frame.
 
 ### GPUs and backends
 
-- `--backend auto` (the default) is TensorRT-RTX where it's installed, else TensorRT on an NVIDIA
-  GPU it runs on (RTX 20 / GTX 16 series and newer), else DirectML (Windows). `tensorrt`, `tensorrt-rtx` and `directml` pick one. TensorRT-RTX
-  builds engines in seconds instead of minutes, and falls back to TensorRT if it can't start.
+- `--backend auto` (the default) is CUDA on an NVIDIA GPU it runs on, else DirectML (Windows).
+  `cuda` and `directml` pick one. CUDA runs models on built-in CUDA kernels (RTX 30 and newer) and
+  the rest on TensorRT engines: TensorRT-RTX where it's installed for the GPU (Windows; it builds
+  engines in seconds instead of minutes and falls back to TensorRT if it can't start), else
+  TensorRT. `tensorrt` and `tensorrt-rtx` are CUDA with that engine fallback.
 - `--device <n>` picks the GPU by its number from `videojanai devices` (or its name). The default
-  is the backend's: CUDA's first GPU on TensorRT, the high-performance GPU on DirectML.
+  is the backend's: the GPU CUDA lists first, or the high-performance GPU on DirectML.
 - `--encoder auto` (the default) is HEVC on the upscaling GPU when it has a hardware encoder,
   else x265. `--ffmpeg "<encoder> <options>"` gives your own encoder settings.
 
 TensorRT builds an engine the first time a model meets a source size (a few minutes, once); the
-engines are kept next to the models.
+engines are kept next to the models. The built-in CUDA kernels need no engine.
 
 ## For programs
 

@@ -142,7 +142,7 @@
     <value>ネイティブGPUカーネルを使う</value>
   </data>
   <data name="UseNativeKernelsDescription" xml:space="preserve">
-    <value>RTX 30シリーズ以降のGPUでは、TensorRTエンジンの代わりに内蔵のGPUカーネルでモデルを実行します。より速く、最初の動画の前にエンジンを作る必要もありません。モデルの出力がおかしい場合や失敗する場合などは、オフにするとすべてのモデルでTensorRTエンジンを使います。初期設定はオンです。</value>
+    <value>RTX 30シリーズ以降のGPUでは、TensorRTエンジンの代わりに内蔵のCUDAカーネルでモデルを実行します。より速く、最初の動画の前にエンジンを作る必要もありません。モデルの出力がおかしい場合や失敗する場合などは、オフにするとすべてのモデルでTensorRTエンジンを使います。初期設定はオンです。TensorRTがインストールされていない場合は、内蔵カーネルだけで実行します。</value>
   </data>
   <data name="ReuseHeldFramesNotWithRifeText" xml:space="preserve">
     <value>補間を使う場合は使われません。</value>
@@ -382,16 +382,16 @@
     <value>アップスケール</value>
   </data>
   <data name="UpscalingBackendDescriptionDirectMl" xml:space="preserve">
-    <value>Works on any DirectX 12 GPU (NVIDIA, AMD, Intel) but slower than TensorRT. Output is 4:2:0. ONNX models must be opset 21 or lower (higher opsets fall back to the CPU, which is extremely slow).</value>
+    <value>DirectX 12対応のすべてのGPU（NVIDIA、AMD、Intel）で動作しますが、CUDAより遅くなります。出力は4:2:0です。ONNXモデルはopset 21以下である必要があります（それより新しいopsetはCPUで処理され、非常に遅くなります）。</value>
   </data>
   <data name="UpscalingBackendDescriptionNcnn" xml:space="preserve">
     <value>Compatible with NVIDIA, AMD, and Intel GPUs but typically slower than DirectML. Supports fp32 ONNX models only.</value>
   </data>
   <data name="UpscalingBackendDescriptionTensorRt" xml:space="preserve">
-    <value>Fastest option but NVIDIA only. Supports fp16 and fp32 ONNX models. fp16 models are recommended for faster performance and reduced VRAM usage without any loss in quality. The initial engine generation may require several minutes but only needs to be done once.</value>
+    <value>fp16とfp32のONNXモデルに対応しています。fp16は画質を落とさずに速く、VRAMの使用量も少なくなります。エンジンの構築には数分かかることがありますが、モデルとサイズごとに一度だけです。</value>
   </data>
   <data name="UpscalingBackendDescriptionTensorRtRtx" xml:space="preserve">
-    <value>NVIDIA専用です。GeForce RTX 20 / GTX 16シリーズ以降のGPUでは標準のバックエンドで、コンポーネントも自動でインストールされます。trtexecを使わずに、数分ではなく数秒でエンジンを構築します。出力はTensorRTと同等ですが、ビット単位では一致しません。起動やエンジンの構築ができない場合は自動的にTensorRTで処理します。その他のGPUでは、設定の「Components」からTensorRT-RTXコンポーネントをインストールしてください。</value>
+    <value>GeForce RTX 20 / GTX 16シリーズ以降のGPUでは標準で、コンポーネントもTensorRTと一緒にインストールされます。数分ではなく数秒でエンジンを構築します。出力はTensorRTと同等ですが、ビット単位では一致しません。起動やエンジンの構築ができない場合はTensorRTが代わりに処理します。その他のGPUでは、設定の「Components」からTensorRT-RTXコンポーネントをインストールしてください。</value>
   </data>
   <data name="UpscalingBackendLabel" xml:space="preserve">
     <value>バックエンド</value>
@@ -400,7 +400,7 @@
     <value>GPU</value>
   </data>
   <data name="GpuDescription" xml:space="preserve">
-    <value>アップスケールを行うGPUです。「自動」ではグラフィックカードを選びます。DirectMLではWindowsが高パフォーマンスとするGPU、TensorRTではCUDAが最初に挙げるNVIDIA GPU(通常は最も高性能なもの)です。GPUが複数あり、「自動」で違うGPUが選ばれる場合に指定してください。内蔵グラフィックスは一覧の最後に表示され、グラフィックカードよりアップスケールがはるかに遅くなります。</value>
+    <value>アップスケールを行うGPUです。「自動」ではグラフィックカードを選びます。DirectMLではWindowsが高パフォーマンスとするGPU、CUDAではCUDAが最初に挙げるNVIDIA GPU(通常は最も高性能なもの)です。GPUが複数あり、「自動」で違うGPUが選ばれる場合に指定してください。内蔵グラフィックスは一覧の最後に表示され、グラフィックカードよりアップスケールがはるかに遅くなります。</value>
   </data>
   <data name="GpuAutoLabel" xml:space="preserve">
     <value>自動</value>
@@ -565,6 +565,21 @@
     <value>後処理</value>
   </data>
   <data name="TensorRtRtxComponentsMissingText" xml:space="preserve">
-    <value>TensorRT-RTXには次のコンポーネントが必要です: {0}。設定の「Components」からインストールするか、別のバックエンドを選択してください。</value>
+    <value>TensorRT-RTXには次のコンポーネントが必要です: {0}。設定の「Components」からインストールするか、別のフォールバックエンジンを選択してください。</value>
+  </data>
+  <data name="UpscalingBackendDescriptionCuda" xml:space="preserve">
+    <value>最速のオプションで、NVIDIA専用です。RTX 30シリーズ以降のGPUでは、内蔵のCUDAカーネルでモデルを実行します。内蔵カーネルで実行できないモデルと、RTX 20 / GTX 16シリーズのGPUではすべてのモデルを、TensorRTエンジン（フォールバックエンジン）で実行します。</value>
+  </data>
+  <data name="EngineFallbackLabel" xml:space="preserve">
+    <value>フォールバックエンジン</value>
+  </data>
+  <data name="EngineFallbackDescription" xml:space="preserve">
+    <value>内蔵カーネルで実行できないモデルにCUDAが使うエンジンです。「自動」では、TensorRT-RTXがインストールされていてGPUの標準であればTensorRT-RTX、それ以外はTensorRTを使います。</value>
+  </data>
+  <data name="EngineFallbackAutoLabel" xml:space="preserve">
+    <value>自動</value>
+  </data>
+  <data name="EngineFallbackTensorRtRtxHint" xml:space="preserve">
+    <value>TensorRT-RTXはインストール済みなので、設定でフォールバックエンジンを「自動」かTensorRT-RTXにすることもできます。</value>
   </data>
 </root>

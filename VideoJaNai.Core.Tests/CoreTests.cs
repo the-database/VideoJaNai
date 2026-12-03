@@ -30,7 +30,7 @@ namespace VideoJaNai.Core.Tests
         public void BalancedIsTheHdModelFor720To1080AndSdBelow()
         {
             using var t = new TempDir();
-            var job = Presets.Job("balanced", new WorkflowSettings(), Backend.TensorRt, null, EncoderPresets.NvencHevc, t.Path);
+            var job = Presets.Job("balanced", new WorkflowSettings(), Backend.Cuda, null, EncoderPresets.NvencHevc, t.Path);
             Assert.Equal(2, job.Chains.Count);
             Assert.Equal(("1280x720", "1920x1080"), (job.Chains[0].MinResolution, job.Chains[0].MaxResolution));
             Assert.Equal(Presets.HdBalanced, Path.GetFileNameWithoutExtension(job.Chains[0].Models.Single().OnnxPath));
@@ -78,10 +78,10 @@ namespace VideoJaNai.Core.Tests
         {
             foreach (var settings in new[] { "", "  ", EncoderPresets.LegacyDefaultSettings })
             {
-                var job = EncodeJob.FromWorkflow(new WorkflowSettings { FfmpegVideoSettings = settings }, Backend.TensorRt, null, EncoderPresets.AmfHevc, "");
+                var job = EncodeJob.FromWorkflow(new WorkflowSettings { FfmpegVideoSettings = settings }, Backend.Cuda, null, EncoderPresets.AmfHevc, "");
                 Assert.Equal(EncoderPresets.AmfHevc.Settings, job.FfmpegVideoSettings);
             }
-            var own = EncodeJob.FromWorkflow(new WorkflowSettings { FfmpegVideoSettings = "libx264 -crf 20" }, Backend.TensorRt, null, EncoderPresets.AmfHevc, "");
+            var own = EncodeJob.FromWorkflow(new WorkflowSettings { FfmpegVideoSettings = "libx264 -crf 20" }, Backend.Cuda, null, EncoderPresets.AmfHevc, "");
             Assert.Equal("libx264 -crf 20", own.FfmpegVideoSettings);
         }
 
@@ -96,7 +96,7 @@ namespace VideoJaNai.Core.Tests
                 EnableTemporalFix = true,
                 UpscaleSettings = [new ModelSettings { OnnxModelPath = "a.onnx" }],
             };
-            var job = EncodeJob.FromWorkflow(wf, Backend.TensorRt, null, EncoderPresets.NvencHevc, t.Path);
+            var job = EncodeJob.FromWorkflow(wf, Backend.Cuda, null, EncoderPresets.NvencHevc, t.Path);
             Assert.Equal("temporalfix_s2_v1_op18_fp16", Path.GetFileNameWithoutExtension(job.Chains[0].Models.Single().OnnxPath));
         }
 
@@ -161,34 +161,34 @@ namespace VideoJaNai.Core.Tests
         public void NativeOffIsWrittenOnlyWhenOffAndNotForDirectMl()
         {
             Assert.True(new WorkflowSettings().UseNativeKernels);
-            var on = new EncodeJob { Backend = Backend.TensorRt };
+            var on = new EncodeJob { Backend = Backend.Cuda };
             Assert.True(on.UseNativeKernels);
             Assert.DoesNotContain("native", AjiConf.Build(on));
             Assert.Contains("\nnative=off", AjiConf.Build(on with { UseNativeKernels = false }).Replace("\r", ""));
             Assert.Contains("\nnative=off", AjiConf.Build(on with { Backend = Backend.TensorRtRtx, UseNativeKernels = false }).Replace("\r", ""));
             Assert.DoesNotContain("native", AjiConf.Build(on with { Backend = Backend.DirectMl, UseNativeKernels = false }));
             var wf = new WorkflowSettings { UseNativeKernels = false };
-            Assert.False(EncodeJob.FromWorkflow(wf, Backend.TensorRt, null, EncoderPresets.NvencHevc, "").UseNativeKernels);
-            Assert.False(Presets.Job("balanced", wf, Backend.TensorRt, null, EncoderPresets.NvencHevc, "").UseNativeKernels);
+            Assert.False(EncodeJob.FromWorkflow(wf, Backend.Cuda, null, EncoderPresets.NvencHevc, "").UseNativeKernels);
+            Assert.False(Presets.Job("balanced", wf, Backend.Cuda, null, EncoderPresets.NvencHevc, "").UseNativeKernels);
         }
 
         [Fact]
         public void TheWorkflowSaysWhetherHeldFramesAreReused()
         {
             Assert.True(new WorkflowSettings().ReuseHeldFrames);
-            Assert.True(EncodeJob.FromWorkflow(new WorkflowSettings(), Backend.TensorRt, null, EncoderPresets.NvencHevc, "").ReuseHeldFrames);
+            Assert.True(EncodeJob.FromWorkflow(new WorkflowSettings(), Backend.Cuda, null, EncoderPresets.NvencHevc, "").ReuseHeldFrames);
             var wf = new WorkflowSettings { ReuseHeldFrames = false };
-            Assert.False(EncodeJob.FromWorkflow(wf, Backend.TensorRt, null, EncoderPresets.NvencHevc, "").ReuseHeldFrames);
-            Assert.False(Presets.Job("balanced", wf, Backend.TensorRt, null, EncoderPresets.NvencHevc, "").ReuseHeldFrames);
+            Assert.False(EncodeJob.FromWorkflow(wf, Backend.Cuda, null, EncoderPresets.NvencHevc, "").ReuseHeldFrames);
+            Assert.False(Presets.Job("balanced", wf, Backend.Cuda, null, EncoderPresets.NvencHevc, "").ReuseHeldFrames);
         }
 
         [Fact]
         public void TheWorkflowSaysWhetherDamagedVideosAreFinished()
         {
-            Assert.False(EncodeJob.FromWorkflow(new WorkflowSettings(), Backend.TensorRt, null, EncoderPresets.NvencHevc, "").ContinueOnDamage);
+            Assert.False(EncodeJob.FromWorkflow(new WorkflowSettings(), Backend.Cuda, null, EncoderPresets.NvencHevc, "").ContinueOnDamage);
             var wf = new WorkflowSettings { FinishDamagedVideos = true };
-            Assert.True(EncodeJob.FromWorkflow(wf, Backend.TensorRt, null, EncoderPresets.NvencHevc, "").ContinueOnDamage);
-            Assert.True(Presets.Job("balanced", wf, Backend.TensorRt, null, EncoderPresets.NvencHevc, "").ContinueOnDamage);
+            Assert.True(EncodeJob.FromWorkflow(wf, Backend.Cuda, null, EncoderPresets.NvencHevc, "").ContinueOnDamage);
+            Assert.True(Presets.Job("balanced", wf, Backend.Cuda, null, EncoderPresets.NvencHevc, "").ContinueOnDamage);
         }
 
         [Fact]
@@ -266,16 +266,16 @@ namespace VideoJaNai.Core.Tests
             Assert.Single(EncodeChecks.EncoderProblems(probe, EncoderPresets.NvencHevc.Settings, "yuv444p"));
             Assert.Empty(EncodeChecks.EncoderProblems(probe, EncoderPresets.X265.Settings, "yuv444p10"));
             Assert.NotNull(EncodeChecks.DirectMlFormatProblem(Backend.DirectMl, "yuv444p"));
-            Assert.Null(EncodeChecks.DirectMlFormatProblem(Backend.TensorRt, "yuv444p"));
+            Assert.Null(EncodeChecks.DirectMlFormatProblem(Backend.Cuda, "yuv444p"));
         }
 
         [Fact]
         public void TheBackendRuleIsTheGuis()
         {
-            Assert.Equal(OperatingSystem.IsWindows() ? Backend.DirectMl : Backend.TensorRt, BackendNames.Resolve(true, null, true));
-            Assert.Equal(OperatingSystem.IsWindows() ? Backend.TensorRtRtx : Backend.TensorRt, BackendNames.Resolve(false, null, true));
-            Assert.Equal(Backend.TensorRt, BackendNames.Resolve(false, null, false));
-            Assert.Equal(Backend.TensorRt, BackendNames.Resolve(false, false, true));
+            Assert.Equal(OperatingSystem.IsWindows() ? Backend.DirectMl : Backend.Cuda, BackendNames.Resolve(true, null, true));
+            Assert.Equal(OperatingSystem.IsWindows() ? Backend.TensorRtRtx : Backend.Cuda, BackendNames.Resolve(false, null, true));
+            Assert.Equal(Backend.Cuda, BackendNames.Resolve(false, null, false));
+            Assert.Equal(Backend.Cuda, BackendNames.Resolve(false, false, true));
         }
     }
 
@@ -453,7 +453,7 @@ namespace VideoJaNai.Core.Tests
                 "PROGRESS phase=build_engine frame=0 total=0 fps=0.00 pct=100",
                 "PROGRESS phase=encode frame=10 total=10 fps=0.00 pct=100");
             var lines = new Lines();
-            var result = await new EncodeRunner(paths).EncodeToOutputAsync(new EncodeJob { Backend = Backend.TensorRt },
+            var result = await new EncodeRunner(paths).EncodeToOutputAsync(new EncodeJob { Backend = Backend.Cuda },
                 Path.Join(t.Path, "in.mkv"), Path.Join(t.Path, "out.mkv"), lines, ct: TestContext.Current.CancellationToken);
             Assert.Equal(1, Runs(t));
             Assert.Equal(1, lines.Commands);
@@ -467,7 +467,7 @@ namespace VideoJaNai.Core.Tests
         {
             using var t = new TempDir();
             var paths = FakeAji(t, 1, "PROGRESS phase=build_engine frame=0 total=0 fps=0.00 pct=0");
-            var result = await new EncodeRunner(paths).EncodeToOutputAsync(new EncodeJob { Backend = Backend.TensorRt },
+            var result = await new EncodeRunner(paths).EncodeToOutputAsync(new EncodeJob { Backend = Backend.Cuda },
                 Path.Join(t.Path, "in.mkv"), Path.Join(t.Path, "out.mkv"), new Lines(), ct: TestContext.Current.CancellationToken);
             Assert.Equal(1, Runs(t));
             Assert.True(result.EngineFailed);
@@ -481,7 +481,7 @@ namespace VideoJaNai.Core.Tests
             var paths = FakeAji(t, 1,
                 "PROGRESS phase=build_engine frame=0 total=0 fps=0.00 pct=0",
                 "PROGRESS phase=build_engine frame=0 total=0 fps=0.00 pct=100");
-            var result = await new EncodeRunner(paths).EncodeToOutputAsync(new EncodeJob { Backend = Backend.TensorRt },
+            var result = await new EncodeRunner(paths).EncodeToOutputAsync(new EncodeJob { Backend = Backend.Cuda },
                 Path.Join(t.Path, "in.mkv"), Path.Join(t.Path, "out.mkv"), new Lines(), ct: TestContext.Current.CancellationToken);
             Assert.False(result.EngineFailed);
             Assert.Equal("aji_encode failed (exit code 1)", result.Failure);
@@ -501,7 +501,7 @@ namespace VideoJaNai.Core.Tests
             using var t = new TempDir();
             var paths = FakeAji(t, 1, Damaged);
             var lines = new Lines();
-            var result = await new EncodeRunner(paths).EncodeToOutputAsync(new EncodeJob { Backend = Backend.TensorRt },
+            var result = await new EncodeRunner(paths).EncodeToOutputAsync(new EncodeJob { Backend = Backend.Cuda },
                 Path.Join(t.Path, "in.mkv"), Path.Join(t.Path, "out.mkv"), lines, ct: TestContext.Current.CancellationToken);
             Assert.DoesNotContain("--on-damage", FakeAjiEncode.Args(t));
             Assert.False(result.Written);
@@ -520,7 +520,7 @@ namespace VideoJaNai.Core.Tests
             var paths = FakeAjiEncode.Create(t, 0, PartialOutput.PathFor(output),
                 [.. Damaged, "DAMAGE t=755.100 frame=18108", "DAMAGE t=2462.000 frame=-1",
                  "PROGRESS phase=encode frame=64000 total=64000 fps=0.00 pct=100"]);
-            var result = await new EncodeRunner(paths).EncodeToOutputAsync(new EncodeJob { Backend = Backend.TensorRt, ContinueOnDamage = true },
+            var result = await new EncodeRunner(paths).EncodeToOutputAsync(new EncodeJob { Backend = Backend.Cuda, ContinueOnDamage = true },
                 Path.Join(t.Path, "in.mkv"), output, new Lines(), ct: TestContext.Current.CancellationToken);
             Assert.EndsWith("--on-damage continue --progress line", FakeAjiEncode.Args(t));
             Assert.True(result.Written);
@@ -535,7 +535,7 @@ namespace VideoJaNai.Core.Tests
         {
             using var t = new TempDir();
             var paths = FakeAji(t, 1, Damaged);
-            var result = await new EncodeRunner(paths).EncodeToOutputAsync(new EncodeJob { Backend = Backend.TensorRt, ContinueOnDamage = true },
+            var result = await new EncodeRunner(paths).EncodeToOutputAsync(new EncodeJob { Backend = Backend.Cuda, ContinueOnDamage = true },
                 Path.Join(t.Path, "in.mkv"), Path.Join(t.Path, "out.mkv"), new Lines(), ct: TestContext.Current.CancellationToken);
             Assert.False(result.StoppedOnDamage);
             Assert.Single(result.Damage);
@@ -550,10 +550,33 @@ namespace VideoJaNai.Core.Tests
                 using var t = new TempDir();
                 var paths = FakeAjiEncode.Create(t, 1, null, stderr: ["reading the input failed after 0:09.5: I/O error"],
                                                  lines: ["PROGRESS phase=encode frame=228 total=1000 fps=0.00 pct=22"]);
-                var result = await new EncodeRunner(paths).EncodeToOutputAsync(new EncodeJob { Backend = Backend.TensorRt, ContinueOnDamage = keep },
+                var result = await new EncodeRunner(paths).EncodeToOutputAsync(new EncodeJob { Backend = Backend.Cuda, ContinueOnDamage = keep },
                     Path.Join(t.Path, "in.mkv"), Path.Join(t.Path, "out.mkv"), new Lines(), ct: TestContext.Current.CancellationToken);
                 Assert.False(result.StoppedOnDamage);
                 Assert.Equal("reading the input failed after 0:09.5: I/O error", result.Failure);
+            }
+        }
+
+        // The TensorRT hint goes only with libaji's error for a model the built-in CUDA kernels can't
+        // run without TensorRT, not with any other failure.
+        [Fact]
+        public async Task OnlyTheNativeKernelsModelErrorAsksForTensorRt()
+        {
+            Assert.True(NativeKernelErrors.IsUnsupportedModel(
+                "[aji] aji_configure: 2x_model: the native kernels can't run this model (GridSample) and this install has no TensorRT"));
+            Assert.True(NativeKernelErrors.IsUnsupportedModel("[aji] 2x_model: op GridSample, and libaji has no TensorRT to run it"));
+            Assert.False(NativeKernelErrors.IsUnsupportedModel("[aji] encoder: hevc_nvenc: No space left on device"));
+            Assert.False(NativeKernelErrors.IsUnsupportedModel("native kernels: 2x_model runs on the native kernels"));
+
+            foreach (var (stderr, expected) in new[] { ("[aji] 2x_model: op GridSample, and libaji has no TensorRT to run it", true),
+                                                      ("[aji] encoder: hevc_nvenc: No space left on device", false) })
+            {
+                using var t = new TempDir();
+                var paths = FakeAjiEncode.Create(t, 1, null, stderr: [stderr], lines: []);
+                var result = await new EncodeRunner(paths).EncodeToOutputAsync(new EncodeJob { Backend = Backend.Cuda },
+                    Path.Join(t.Path, "in.mkv"), Path.Join(t.Path, "out.mkv"), new Lines(), ct: TestContext.Current.CancellationToken);
+                Assert.False(result.Written);
+                Assert.Equal(expected, result.NativeModelUnsupported);
             }
         }
 
@@ -568,7 +591,7 @@ namespace VideoJaNai.Core.Tests
             var paths = FakeAjiEncode.Create(t, 0, PartialOutput.PathFor(output),
                 stderr: ["held frames: reusing the last upscale for unchanged frames (tile threshold 2.50, fade threshold 0.150, at most 24 in a row; --no-reuse-held-frames turns it off)", Reused],
                 lines: ["PROGRESS phase=encode frame=3412 total=3412 fps=0.00 pct=100"]);
-            var result = await new EncodeRunner(paths).EncodeToOutputAsync(new EncodeJob { Backend = Backend.TensorRt },
+            var result = await new EncodeRunner(paths).EncodeToOutputAsync(new EncodeJob { Backend = Backend.Cuda },
                 Path.Join(t.Path, "in.mkv"), output, new Lines(), ct: TestContext.Current.CancellationToken);
             Assert.DoesNotContain("reuse-held", FakeAjiEncode.Args(t));
             Assert.True(result.Written);
@@ -585,7 +608,7 @@ namespace VideoJaNai.Core.Tests
                 var output = Path.Join(t.Path, "out.mkv");
                 var paths = FakeAjiEncode.Create(t, exitCode, exitCode == 0 ? PartialOutput.PathFor(output) : null, stderr: [stderr],
                                                  lines: ["PROGRESS phase=encode frame=10 total=10 fps=0.00 pct=100"]);
-                var result = await new EncodeRunner(paths).EncodeToOutputAsync(new EncodeJob { Backend = Backend.TensorRt, ReuseHeldFrames = false },
+                var result = await new EncodeRunner(paths).EncodeToOutputAsync(new EncodeJob { Backend = Backend.Cuda, ReuseHeldFrames = false },
                     Path.Join(t.Path, "in.mkv"), output, new Lines(), ct: TestContext.Current.CancellationToken);
                 Assert.Contains("--no-reuse-held-frames", FakeAjiEncode.Args(t));
                 Assert.Equal(exitCode == 0, result.Written);
@@ -599,7 +622,7 @@ namespace VideoJaNai.Core.Tests
             using var t = new TempDir();
             var output = Path.Join(t.Path, "out.mkv");
             var paths = FakeAjiEncode.Create(t, 0, PartialOutput.PathFor(output), "PROGRESS phase=encode frame=10 total=10 fps=0.00 pct=100");
-            var result = await new EncodeRunner(paths).EncodeToOutputAsync(new EncodeJob { Backend = Backend.TensorRt, ContinueOnDamage = true },
+            var result = await new EncodeRunner(paths).EncodeToOutputAsync(new EncodeJob { Backend = Backend.Cuda, ContinueOnDamage = true },
                 Path.Join(t.Path, "in.mkv"), output, new Lines(), ct: TestContext.Current.CancellationToken);
             Assert.Equal(new EncodeResult(0, true), result);
             Assert.Null(result.FinishedWithDamage);

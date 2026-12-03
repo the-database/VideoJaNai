@@ -7,8 +7,23 @@
 #   - a .desktop menu entry (~/.local/share/applications)
 # then installs the TensorRT components for the detected GPU (and the RIFE models) into the tree.
 # The tree stays writable, so the in-app updater and component manager keep working.
+# TensorRT is optional on GeForce RTX 30 and newer (the built-in CUDA kernels run without it; RTX 20 /
+# GTX 16 series need it): `./install.sh --no-tensorrt` leaves it out, and the updater remembers that
+# (components.json), so updates don't install it either. A tree where it was turned down before keeps
+# it out on a plain ./install.sh too; `./install.sh --tensorrt` installs it again and clears that.
 # Uninstall with ./uninstall.sh (the tree itself is removed by deleting it).
 set -eu
+
+auto_args="--auto"
+case "${1:-}" in
+    --no-tensorrt) auto_args="--auto --exclude tensorrt" ;;
+    --tensorrt) auto_args="--auto --include tensorrt" ;;
+    "") ;;
+    *) echo "usage: ./install.sh [--no-tensorrt | --tensorrt]" >&2
+       echo "  --no-tensorrt  leave TensorRT out, now and on updates" >&2
+       echo "  --tensorrt     install TensorRT again after --no-tensorrt" >&2
+       exit 2 ;;
+esac
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
 APP="$HERE/VideoJaNai"
@@ -35,7 +50,7 @@ cat > "$APPS/videojanai.desktop" <<EOF
 [Desktop Entry]
 Type=Application
 Name=VideoJaNai
-Comment=Upscale videos with ONNX models on NVIDIA TensorRT
+Comment=Upscale videos with ONNX models on NVIDIA GPUs (CUDA)
 Exec=$APP
 TryExec=$APP
 Path=$HERE
@@ -50,8 +65,12 @@ echo "Installed:"
 echo "  launcher : $BIN/videojanai  ->  $APP"
 echo "  menu     : $APPS/videojanai.desktop"
 echo
-echo "Installing the components for this GPU (TensorRT runtime + kernels, RIFE models)..."
-"$HERE/VideoJaNaiUpdater" --auto || echo "Component install failed; VideoJaNai offers it again on first launch."
+case "$auto_args" in
+    *--exclude*) echo "Installing the components for this GPU (RIFE models; TensorRT left out)..." ;;
+    *) echo "Installing the components for this GPU (TensorRT runtime + kernels, RIFE models)..." ;;
+esac
+# shellcheck disable=SC2086
+"$HERE/VideoJaNaiUpdater" $auto_args || echo "Component install failed; VideoJaNai offers it again on first launch."
 echo
 case ":$PATH:" in
     *":$BIN:"*) ;;

@@ -120,6 +120,19 @@ namespace VideoJaNai.ViewModels
 
         public bool IsInstalled => _updateManagerService.IsInstalled;
 
+        // The Linux AppImage: no updater, so no Components page; its AppRun installs TensorRT when
+        // run with --tensorrt (the way back after --no-tensorrt).
+        private bool OnAppImage => OperatingSystem.IsLinux() && !_updateManagerService.IsInstalled;
+
+        // How to install TensorRT here, for the messages where CUDA lacks it.
+        private string InstallTensorRtText =>
+            OnAppImage ? "Run the AppImage with --tensorrt to install it." : "Install it in App Settings > Components.";
+
+        // Added to a model's failure when the built-in CUDA kernels can't run it.
+        private string NativeOnlyHintText =>
+            OnAppImage ? "Running the AppImage with --tensorrt installs TensorRT, which runs models the built-in CUDA kernels can't."
+                : CudaSupport.NativeOnlyHint;
+
         private bool _showCheckUpdateButton = true;
         public bool ShowCheckUpdateButton
         {
@@ -178,15 +191,16 @@ namespace VideoJaNai.ViewModels
             }
         }
 
-        // The NVIDIA backend when DirectML isn't selected (TensorRT-RTX is Windows only): true for
-        // TensorRT-RTX, false for TensorRT, null while the user hasn't picked one, which means
-        // TensorRT-RTX whenever its component is installed (the updater installs it on RTX 20 /
-        // GTX 16-series and newer, where it's the default) and TensorRT otherwise. States saved by
-        // versions without the field load as null, so they get the same default. A flag next to
-        // UseDirectMl rather than a backend enum: an older VideoJaNai reading a newer state sees
-        // UseDirectMl=false and runs TensorRT, which is what TensorRT-RTX falls back to anyway. Null
-        // is never written, so a version that has the field as a plain bool still loads a state
-        // saved here.
+        // CUDA's engine fallback, its "Engine fallback" row (TensorRT-RTX is Windows only): true for
+        // TensorRT-RTX, false for TensorRT, null for Auto, which is TensorRT-RTX when its component is
+        // installed and the GPU is one it's the default for (RTX 20 / GTX 16-series and newer, where
+        // the updater installs it) or TensorRT isn't installed, and TensorRT otherwise
+        // (BackendNames.Resolve). States saved before CUDA chose a backend here: TensorRT (false)
+        // reads as CUDA with the TensorRT fallback, TensorRT-RTX (true) as CUDA with TensorRT-RTX,
+        // unchosen (absent) as Auto, the same engines as before. A flag next to UseDirectMl rather
+        // than a backend enum: an older VideoJaNai reading a newer state sees UseDirectMl=false and
+        // runs TensorRT, which is what TensorRT-RTX falls back to anyway. Null is never written, so a
+        // version that has the field as a plain bool still loads a state saved here.
         private bool? _useTensorRtRtx;
         [DataMember]
         [JsonProperty(NullValueHandling = NullValueHandling.Ignore)]
@@ -202,9 +216,16 @@ namespace VideoJaNai.ViewModels
 
         private void BackendChanged()
         {
-            this.RaisePropertyChanged(nameof(TensorRtBackendSelected));
+            this.RaisePropertyChanged(nameof(CudaBackendSelected));
             this.RaisePropertyChanged(nameof(TensorRtRtxBackendSelected));
             this.RaisePropertyChanged(nameof(DirectMlBackendSelected));
+            this.RaisePropertyChanged(nameof(FallbackAutoSelected));
+            this.RaisePropertyChanged(nameof(FallbackTensorRtSelected));
+            this.RaisePropertyChanged(nameof(FallbackTensorRtRtxSelected));
+            this.RaisePropertyChanged(nameof(ShowEngineFallback));
+            this.RaisePropertyChanged(nameof(CudaNoteText));
+            this.RaisePropertyChanged(nameof(ShowCudaNote));
+            this.RaisePropertyChanged(nameof(NativeKernelsSettingEnabled));
             foreach (var wf in Workflows ?? [])
             {
                 wf.BackendChanged();
@@ -214,26 +235,53 @@ namespace VideoJaNai.ViewModels
         }
 
         public bool DirectMlBackendSelected => UseDirectMl == true && UpscaleWorkflow.DirectMlAvailable;
-        public bool TensorRtRtxBackendSelected => !DirectMlBackendSelected && UpscaleWorkflow.TensorRtRtxAvailable &&
-                                                  (UseTensorRtRtx ?? TensorRtRtxInstalled);
-        public bool TensorRtBackendSelected => !DirectMlBackendSelected && !TensorRtRtxBackendSelected;
+        public bool CudaBackendSelected => !DirectMlBackendSelected;
+        // CUDA with TensorRT-RTX as its engine fallback (the conf says TensorRT-RTX)
+        public bool TensorRtRtxBackendSelected =>
+            !DirectMlBackendSelected &&
+            BackendNames.Resolve(false, UseTensorRtRtx, TensorRtRtxInstalled, TensorRtInstalled, TensorRtRtxDefaultGpu) == Backend.TensorRtRtx;
 
-        public void SetBackendTensorRt() => SetBackend(directMl: false, tensorRtRtx: false);
-        public void SetBackendTensorRtRtx() => SetBackend(directMl: false, tensorRtRtx: true);
-        public void SetBackendDirectMl() => SetBackend(directMl: true, tensorRtRtx: false);
+        // The backend row: CUDA or DirectML. Switching leaves the engine fallback as it is.
+        public void SetBackendCuda() => UseDirectMl = false;
+        public void SetBackendDirectMl() => UseDirectMl = true;
 
-        private void SetBackend(bool directMl, bool tensorRtRtx)
+        // The engine fallback row (Windows, under CUDA): Auto, TensorRT or TensorRT-RTX.
+        public bool ShowEngineFallback => CudaBackendSelected && UpscaleWorkflow.TensorRtRtxAvailable;
+        public bool FallbackAutoSelected => UseTensorRtRtx is null;
+        public bool FallbackTensorRtSelected => UseTensorRtRtx == false;
+        public bool FallbackTensorRtRtxSelected => UseTensorRtRtx == true;
+        public void SetFallbackAuto() => UseTensorRtRtx = null;
+        public void SetFallbackTensorRt() => UseTensorRtRtx = false;
+        public void SetFallbackTensorRtRtx() => UseTensorRtRtx = true;
+
+        // Auto's TensorRT-RTX rule: the GPU that upscales is one TensorRT-RTX is the default for (the
+        // chosen one, else any NVIDIA GPU CUDA runs on with either fallback; unknown counts as one, as
+        // before). Not through Cuda or ChosenGpu, which follow the fallback this decides.
+        private bool TensorRtRtxDefaultGpu
         {
-            UseTensorRtRtx = tensorRtRtx;
-            UseDirectMl = directMl;
+            get
+            {
+                var cuda = CudaAnyFallback;
+                if (GpuChoice.Chosen(_encoderProbe, false, SelectedGpuId, SelectedGpuName, SelectedGpuPosition, cuda)?.Nvidia is NvidiaGpu chosen)
+                {
+                    return TensorRtGpus.TensorRtRtxDefault(chosen.Sm);
+                }
+                var usable = NvidiaGpus.Where(cuda.Usable).ToList();
+                return usable.Count == 0 || usable.Any(g => TensorRtGpus.TensorRtRtxDefault(g.Sm));
+            }
         }
 
         // Settings saved before the backend became app-wide: keep what the selected workflow used.
-        // Nothing chosen yet on a PC whose NVIDIA GPUs are all too old for TensorRT: DirectML.
+        // Nothing chosen yet on a PC whose NVIDIA GPUs CUDA can't run on: DirectML. That is GPUs too
+        // old for it, or an RTX 20 / GTX 16 series GPU where TensorRT was turned down (it needs
+        // TensorRT for CUDA). TensorRT just missing (an install that failed offline) isn't a choice,
+        // so it doesn't decide the backend for good.
         public void MigrateBackend()
         {
+            var state = Cuda.State(NvidiaGpus);
             UseDirectMl ??= CurrentWorkflow?.LegacyDirectMlSelected == true ||
-                            (UpscaleWorkflow.DirectMlAvailable && TensorRtGpus.TooOldText(NvidiaGpus) != null);
+                            (UpscaleWorkflow.DirectMlAvailable &&
+                             (state == CudaState.TooOld || (state == CudaState.NeedsTensorRt && _pythonService.IsTensorRtDeclined())));
         }
 
         private string _validationText = string.Empty;
@@ -300,22 +348,31 @@ namespace VideoJaNai.ViewModels
         public bool TensorRtInstalled => _pythonService.IsTensorRtInstalled();
         public bool TensorRtRtxInstalled => _pythonService.IsTensorRtRtxInstalled();
 
-        // TensorRT-RTX needs its own component (aji_trtrtx.dll + the TensorRT-RTX runtime) and the
-        // TensorRT runtime one (cudart, and TensorRT to fall back to). Null when both are installed.
-        public string? TensorRtRtxComponentsMissingText()
-        {
-            var missing = new List<string>();
-            if (!TensorRtRtxInstalled)
-            {
-                missing.Add(ComponentItem.TitleFor("trt-rtx"));
-            }
-            if (!TensorRtInstalled)
-            {
-                missing.Add(ComponentItem.TitleFor("trt-runtime"));
-            }
-            return missing.Count == 0 ? null
-                : string.Format(CultureInfo.CurrentCulture, Resources.TensorRtRtxComponentsMissingText, string.Join(", ", missing));
-        }
+        // What CUDA has here with the engine fallback it resolves to: its engines (TensorRT, or
+        // TensorRT-RTX) and the built-in CUDA kernels. With the TensorRT fallback only TensorRT counts,
+        // even with TensorRT-RTX installed: backend=CUDA doesn't run TensorRT-RTX.
+        public CudaSupport Cuda => RuntimePacks.Cuda(TensorRtRtxBackendSelected ? Backend.TensorRtRtx : Backend.Cuda,
+                                                     TensorRtInstalled, TensorRtRtxInstalled, _pythonService.IsCudaNativeAvailable());
+
+        private CudaSupport CudaAnyFallback => RuntimePacks.CudaAnyFallback(TensorRtInstalled, TensorRtRtxInstalled, _pythonService.IsCudaNativeAvailable());
+
+        // CUDA on its built-in kernels alone: no TensorRT, on a GPU the kernels run on. A model they
+        // can't run fails; the note and the failure say how to fix that.
+        public bool CudaNativeOnly =>
+            CudaBackendSelected && !TensorRtRtxBackendSelected && Cuda.State(NvidiaGpus) == CudaState.NativeOnly;
+
+        // App Settings' line under the backend while CUDA runs without TensorRT.
+        public string CudaNoteText => CudaNativeOnly ? $"{CudaSupport.NativeOnlyNote} {(OnAppImage ? InstallTensorRtText : "Install it from Components.")}" : "";
+        public bool ShowCudaNote => CudaNativeOnly;
+
+        // native=off means nothing without TensorRT (libaji runs the built-in kernels regardless).
+        public bool NativeKernelsSettingEnabled => !CudaNativeOnly;
+
+        // TensorRT-RTX needs its own component (aji_trtrtx.dll + the TensorRT-RTX runtime; it doesn't
+        // need TensorRT's). Null when it's installed.
+        public string? TensorRtRtxComponentsMissingText() =>
+            TensorRtRtxInstalled ? null
+                : string.Format(CultureInfo.CurrentCulture, Resources.TensorRtRtxComponentsMissingText, ComponentItem.TitleFor("trt-rtx"));
 
         public static readonly string _ffmpegX265 = EncoderPresets.FfmpegX265;
         public static readonly string _ffmpegX264 = EncoderPresets.FfmpegX264;
@@ -355,19 +412,33 @@ namespace VideoJaNai.ViewModels
             }
         }
 
-        // Why the NVIDIA backend can't run on this PC: it has NVIDIA GPUs, all too old for TensorRT and
-        // TensorRT-RTX (TensorRtGpus.MinComputeCapability). Null otherwise, also on DirectML.
-        public string? TensorRtGpuProblemText()
+        // Why CUDA can't run on this PC: it has NVIDIA GPUs and CUDA can run on none of them, because
+        // they're too old (below compute capability 7.5), or need TensorRT, which isn't installed (RTX
+        // 20 / GTX 16 series: the built-in CUDA kernels need RTX 30 and newer). Null otherwise, also
+        // on DirectML.
+        public string? CudaGpuProblemText()
         {
-            if (DirectMlBackendSelected ||
-                TensorRtGpus.TooOldText(NvidiaGpus, TensorRtRtxBackendSelected ? "TensorRT-RTX" : "TensorRT") is not string tooOld)
+            var cuda = Cuda;
+            if (DirectMlBackendSelected || cuda.ProblemText(NvidiaGpus) is not string problem)
             {
                 return null;
             }
-            return tooOld + (UpscaleWorkflow.DirectMlAvailable
-                ? " Select DirectML in App Settings."
-                : " On Linux, VideoJaNai upscales on TensorRT only.");
+            var needsTensorRt = cuda.State(NvidiaGpus) == CudaState.NeedsTensorRt;
+            var text = problem + (needsTensorRt
+                ? (UpscaleWorkflow.DirectMlAvailable ? " Install it in App Settings > Components, or select DirectML." : " " + InstallTensorRtText)
+                : UpscaleWorkflow.DirectMlAvailable ? " Select DirectML in App Settings."
+                : " On Linux, VideoJaNai upscales on CUDA only.");
+            // TensorRT-RTX is installed but the TensorRT fallback is chosen: switching the fallback runs it
+            if (needsTensorRt && !TensorRtRtxBackendSelected && TensorRtRtxInstalled && UpscaleWorkflow.TensorRtRtxAvailable &&
+                RuntimePacks.Cuda(Backend.TensorRtRtx, TensorRtInstalled, TensorRtRtxInstalled, _pythonService.IsCudaNativeAvailable()).State(NvidiaGpus) == CudaState.Full)
+            {
+                text += " " + Resources.EngineFallbackTensorRtRtxHint;
+            }
+            return text;
         }
+
+        // CUDA can run here: on one of the NVIDIA GPUs, or with TensorRT installed when NVML found none.
+        public bool CudaReady => CudaSupport.IsUsable(Cuda.State(NvidiaGpus));
 
         private EncoderProbe? _encoderProbe;
         public EncoderProbe? Probe => _encoderProbe;
@@ -417,11 +488,11 @@ namespace VideoJaNai.ViewModels
             set => this.RaiseAndSetIfChanged(ref _selectedGpuPosition, value);
         }
 
-        // The GPUs the backend can upscale on: every GPU on DirectML, the NVIDIA ones on TensorRT
-        // and TensorRT-RTX. Only GPUs with an id, so none from an aji_encode without --device.
+        // The GPUs the backend can upscale on: every GPU on DirectML, the NVIDIA ones CUDA can run
+        // on (CudaSupport). Only GPUs with an id, so none from an aji_encode without --device.
         // Graphics cards first, integrated graphics last (otherwise in the probe's order): Windows
         // and Direct3D tell those apart, but not which of two graphics cards upscales faster.
-        public IReadOnlyList<EncoderProbe.Gpu> BackendGpus => GpuChoice.BackendGpus(_encoderProbe, DirectMlBackendSelected);
+        public IReadOnlyList<EncoderProbe.Gpu> BackendGpus => GpuChoice.BackendGpus(_encoderProbe, DirectMlBackendSelected, Cuda);
 
         // An integrated GPU chosen while the backend has a graphics card to run on: upscaling there is
         // far slower, so App Settings says so (a warning, not a block).
@@ -430,7 +501,7 @@ namespace VideoJaNai.ViewModels
 
         // The chosen GPU when the backend can use it, else null: Auto, and no --device.
         public EncoderProbe.Gpu? ChosenGpu =>
-            GpuChoice.Chosen(_encoderProbe, DirectMlBackendSelected, SelectedGpuId, SelectedGpuName, SelectedGpuPosition);
+            GpuChoice.Chosen(_encoderProbe, DirectMlBackendSelected, SelectedGpuId, SelectedGpuName, SelectedGpuPosition, Cuda);
 
         // The GPU row is there whenever the probe found a GPU the backend can use, so the settings
         // always say which GPU upscales (a sanity check, and something to share when troubleshooting);
@@ -440,7 +511,7 @@ namespace VideoJaNai.ViewModels
 
         // The GPU Auto upscales on, when the probe can tell: DirectML's default GPU, or on TensorRT
         // the only NVIDIA GPU (with several, CUDA picks the fastest, which the probe doesn't know).
-        private EncoderProbe.Gpu? AutoGpu => GpuChoice.Auto(_encoderProbe, DirectMlBackendSelected);
+        private EncoderProbe.Gpu? AutoGpu => GpuChoice.Auto(_encoderProbe, DirectMlBackendSelected, Cuda);
 
         // Auto, then each GPU. Auto names the GPU it means where the probe knows it (AutoGpu).
         // The same array while the labels are the same: the list clears its selection when its items
@@ -642,7 +713,8 @@ namespace VideoJaNai.ViewModels
 
         public PreviewWindowViewModel CreatePreview()
         {
-            _preview = new PreviewWindowViewModel(StartPreviewSession, ConsoleQueueEnqueue);
+            _preview = new PreviewWindowViewModel(StartPreviewSession, ConsoleQueueEnqueue,
+                                                  () => CudaNativeOnly ? NativeOnlyHintText : null);
             return _preview;
         }
 
@@ -704,19 +776,19 @@ namespace VideoJaNai.ViewModels
             {
                 return (null, StorageMissingText, null);
             }
+            if (CudaGpuProblemText() is string gpuProblem)
+            {
+                return (null, gpuProblem, null);
+            }
             if (CurrentWorkflow.TensorRtRtxSelected && TensorRtRtxComponentsMissingText() is string rtxMissing)
             {
                 return (null, rtxMissing, null);
             }
-            if (TensorRtGpuProblemText() is string tooOld)
-            {
-                return (null, tooOld, null);
-            }
-            if (CurrentWorkflow.TensorRtSelected && !TensorRtInstalled)
+            if (CurrentWorkflow.CudaSelected && !CudaReady)
             {
                 return (null, "TensorRT is not installed. Install it, or select DirectML, in App Settings.", null);
             }
-            if (CurrentWorkflow.TensorRtSelected && TensorRtKernelsMissingText() is string kernelsMissing)
+            if (CurrentWorkflow.CudaSelected && TensorRtKernelsMissingText() is string kernelsMissing)
             {
                 return (null, kernelsMissing, null);
             }
@@ -891,7 +963,7 @@ namespace VideoJaNai.ViewModels
 
         // ---- packs for the chosen GPU -------------------------------------------------------
         // Which GPUs the component packs are for, as the updater's --gpus (with a leading space): with
-        // a GPU chosen in App Settings, that GPU on TensorRT / TensorRT-RTX, or none on DirectML, which
+        // a GPU chosen in App Settings, that GPU on CUDA, or none on DirectML, which
         // needs no packs. Empty for Auto: every NVIDIA GPU gets its packs, since TensorRT builds on
         // CUDA's fastest card, which a beginner's PC doesn't tell us, and a missing kernel pack breaks
         // engine builds while an extra one only costs disk. A pack the chosen GPU doesn't need is
@@ -919,12 +991,12 @@ namespace VideoJaNai.ViewModels
             }
         }
 
-        // The TensorRT kernel packs the chosen GPU needs that aren't installed (TensorRT with a GPU
-        // chosen, once Components is listed for that choice): a message, else null. The TensorRT
-        // runtime and TensorRT-RTX have their own checks.
+        // The TensorRT kernel packs the chosen GPU needs that aren't installed (CUDA with TensorRT as
+        // its fallback and installed, a GPU chosen, once Components is listed for that choice): a
+        // message, else null. The TensorRT runtime and TensorRT-RTX have their own checks.
         public string? TensorRtKernelsMissingText()
         {
-            if (ChosenGpu is not EncoderProbe.Gpu g || !TensorRtBackendSelected ||
+            if (ChosenGpu is not EncoderProbe.Gpu g || !CudaBackendSelected || TensorRtRtxBackendSelected || !TensorRtInstalled ||
                 ComponentsListedFor != ComponentGpusArgument)
             {
                 return null;
@@ -1135,9 +1207,11 @@ namespace VideoJaNai.ViewModels
             var wf = CurrentWorkflow!;
             var backend = wf.DirectMlSelected ? Backend.DirectMl
                         : wf.TensorRtRtxSelected ? Backend.TensorRtRtx
-                        : Backend.TensorRt;
-            return EncodeJob.FromWorkflow(wf.ToSettings(), backend, GpuChoice.Device(_encoderProbe, wf.DirectMlSelected, ChosenGpu),
-                                          DefaultEncoderPreset, ModelsDirectory);
+                        : Backend.Cuda;
+            var job = EncodeJob.FromWorkflow(wf.ToSettings(), backend, GpuChoice.Device(_encoderProbe, wf.DirectMlSelected, ChosenGpu, Cuda),
+                                             DefaultEncoderPreset, ModelsDirectory);
+            // without TensorRT the built-in kernels are all CUDA has: native=off would change nothing
+            return CudaNativeOnly ? job with { UseNativeKernels = true } : job;
         }
 
         // The conf aji_encode runs with (libaji's config_version=2 schema), with the workflow's models
@@ -1174,12 +1248,16 @@ namespace VideoJaNai.ViewModels
             ct.ThrowIfCancellationRequested();
             BackendFallbackText = string.Empty;
             ResetNativeKernels(CurrentJob());
+            if (CudaNativeOnly)
+            {
+                ConsoleQueueEnqueue($"{CudaSupport.NativeOnlyNote} {InstallTensorRtText}");
+            }
             _preview?.RequestClose();
             Upscaling = true;
             SetupAnimeJaNaiConfSlot1();
             _engineBuildText = CurrentJob().Backend switch
             {
-                Backend.TensorRt => Resources.PreviewBuildingEngineText,
+                Backend.Cuda => Resources.PreviewBuildingEngineText,
                 Backend.TensorRtRtx => Resources.PreviewBuildingEngineTextTensorRtRtx,
                 _ => null,
             };
@@ -1308,7 +1386,8 @@ namespace VideoJaNai.ViewModels
             {
                 Directory.CreateDirectory(Path.GetDirectoryName(video.Output)!);
                 var result = await RunUpscaleSingle(video.Input, video.Output, ct);
-                return result.Written ? (null, false, result.FinishedWithDamage, result.HeldFrames) : (result.Failure, result.StoppedOnDamage, null, null);
+                var failure = CudaNativeOnly && result.NativeModelUnsupported ? $"{result.Failure}. {NativeOnlyHintText.TrimEnd('.')}" : result.Failure;
+                return result.Written ? (null, false, result.FinishedWithDamage, result.HeldFrames) : (failure, result.StoppedOnDamage, null, null);
             }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception)
             {
@@ -1896,6 +1975,9 @@ namespace VideoJaNai.ViewModels
                 var gpuName = (string?)gpu?["name"] ?? "";
                 var sm = (string?)gpu?["sm"] ?? "";
                 var tooOld = (string?)root["nvidia_too_old"] ?? "";
+                // gpu.native: one of the GPUs runs CUDA without TensorRT (older updaters: absent, as
+                // when TensorRT was required)
+                bool native = (bool?)gpu?["native"] ?? false;
                 // TensorRT can run here: on the GPU the packs are for, or (DirectML chosen) another one
                 _gpuNvidia = nvidia || (nvidiaPresent && tooOld == "");
                 this.RaisePropertyChanged(nameof(ShowStorage));
@@ -1912,6 +1994,8 @@ namespace VideoJaNai.ViewModels
                     var installed = (bool?)p["installed"] ?? false;
                     var recommended = (bool?)p["recommended"] ?? false;
                     var preselect = (bool?)p["preselect"] ?? false;
+                    // a recommended TensorRT pack the user turned down
+                    var declined = (bool?)p["declined"] ?? false;
                     // Only surface packs relevant to THIS machine: what it uses (recommended), already
                     // has (installed, so it can be removed), is offered by default (preselect), or RIFE
                     // (always a user choice). Per-SM kernel packs for other GPU generations and the
@@ -1923,7 +2007,8 @@ namespace VideoJaNai.ViewModels
                     {
                         continue;
                     }
-                    items.Add(new ComponentItem(name, (long?)p["bytes"] ?? 0, installed, recommended, preselect));
+                    items.Add(new ComponentItem(name, (long?)p["bytes"] ?? 0, installed, recommended, preselect, declined,
+                                                tensorRtRequired: nvidia && !native));
                 }
                 Components = items;
                 ComponentsListedFor = gpusArgument;
@@ -1948,7 +2033,10 @@ namespace VideoJaNai.ViewModels
             ComponentStatusText = $"Installing {item.Name}...";
             try
             {
-                await _updateManagerService.RunUpdaterStreamingAsync($"--install {item.Name}", line => ComponentStatusText = line);
+                // TensorRT's runtime with the kernel packs this GPU needs (and TensorRT-RTX where it's
+                // the default), all of the TensorRT component at once; installing it takes back a decline
+                var arguments = item.Name == "trt-runtime" ? "--auto --include tensorrt" + ComponentGpusArgument : $"--install {item.Name}";
+                await _updateManagerService.RunUpdaterStreamingAsync(arguments, line => ComponentStatusText = line);
             }
             catch (Exception ex) { ComponentStatusText = ex.Message; }
             ComponentsBusy = false;
@@ -2158,13 +2246,18 @@ namespace VideoJaNai.ViewModels
     // A downloadable runtime component pack, surfaced in the App Settings component manager.
     public class ComponentItem
     {
-        public ComponentItem(string name, long bytes, bool installed, bool recommended, bool preselect)
+        // declined: a recommended TensorRT pack the user turned down. tensorRtRequired: CUDA needs
+        // TensorRT on this PC's GPU (RTX 20 / GTX 16 series).
+        public ComponentItem(string name, long bytes, bool installed, bool recommended, bool preselect,
+                             bool declined = false, bool tensorRtRequired = false)
         {
             Name = name;
             Bytes = bytes;
             Installed = installed;
             Recommended = recommended;
             Preselect = preselect;
+            Declined = declined;
+            TensorRtRequired = tensorRtRequired;
         }
 
         public string Name { get; }
@@ -2172,6 +2265,8 @@ namespace VideoJaNai.ViewModels
         public bool Installed { get; }
         public bool Recommended { get; }
         public bool Preselect { get; }
+        public bool Declined { get; }
+        public bool TensorRtRequired { get; }
 
         // User-facing label for the raw pack id (mirrors the AnimeJaNai Manager). Only the pack(s)
         // relevant to this machine reach the UI, so the SM family shown is the user's own GPU.
@@ -2179,7 +2274,7 @@ namespace VideoJaNai.ViewModels
 
         public static string TitleFor(string name) => name switch
         {
-            "trt-runtime" => "TensorRT runtime",
+            "trt-runtime" => "TensorRT engines",
             "trt-rtx" => "TensorRT-RTX",
             "rife" => "RIFE interpolation models",
             "trt-ptx" => "TensorRT kernels: other NVIDIA GPUs",
@@ -2189,8 +2284,11 @@ namespace VideoJaNai.ViewModels
 
         public string Description => Name switch
         {
-            "trt-runtime" => "The fastest upscaling engine, for NVIDIA GPUs. Without it, upscaling falls back to the slower DirectML engine.",
-            "trt-rtx" => "TensorRT-RTX backend: builds engines in seconds instead of minutes, without trtexec. The default on GeForce RTX 20 / GTX 16 series and newer, where it's installed automatically. Needs the TensorRT runtime too, which it falls back to.",
+            "trt-runtime" when TensorRtRequired => Platform.DirectMlAvailable
+                ? "Required for NVIDIA upscaling on this GPU (RTX 20 / GTX 16 series). Without it, upscaling uses DirectML."
+                : "Required for upscaling on this GPU (RTX 20 / GTX 16 series).",
+            "trt-runtime" => "Recommended. Runs the models the built-in CUDA kernels can't. Without it, those models fail.",
+            "trt-rtx" => "TensorRT-RTX engines for CUDA: built in seconds instead of minutes. The default on GeForce RTX 20 / GTX 16 series and newer, where it's installed with TensorRT.",
             "rife" => "Frame interpolation (e.g. 24 → 48 fps). Not needed if you only upscale.",
             "trt-ptx" => "Fallback kernels for NVIDIA GPUs without a dedicated kernel pack. The first engine build is slower.",
             _ when Name.StartsWith("trt-sm") => "Engine-builder kernels matched to your GPU generation.",
@@ -2209,7 +2307,7 @@ namespace VideoJaNai.ViewModels
         };
 
         public string SizeText => $"{Bytes / 1048576} MB";
-        public string StateText => Installed ? "installed" : Recommended ? "recommended" : "available";
+        public string StateText => Installed ? "installed" : Declined ? "not selected" : Recommended ? "recommended" : "available";
         public bool CanInstall => !Installed;
         public bool CanRemove => Installed;
     }
@@ -2753,14 +2851,14 @@ namespace VideoJaNai.ViewModels
             TrtEngineSettings = InsertBeforeTactics(settings, "--minShapes=input:1x3x8x8 --optShapes=input:1x3x1080x1920 --maxShapes=input:1x3x1080x1920");
         }
 
-        // DirectML is Windows-only; elsewhere a workflow saved with DirectML runs on TensorRT.
+        // DirectML is Windows-only; elsewhere a workflow saved with DirectML runs on CUDA.
         public static bool DirectMlAvailable => Platform.DirectMlAvailable;
 
-        // TensorRT-RTX (aji_trtrtx) ships for Windows only; elsewhere the setting runs on TensorRT.
+        // TensorRT-RTX (aji_trtrtx) ships for Windows only; elsewhere CUDA falls back to TensorRT.
         public static bool TensorRtRtxAvailable => Platform.TensorRtRtxAvailable;
 
-        // Either TensorRT backend, TensorRT or TensorRT-RTX: both build engines from the engine
-        // settings, and TensorRT-RTX falls back to TensorRT. TensorRtRtxSelected tells them apart.
+        // CUDA, with either engine fallback: both build engines from the engine settings.
+        // TensorRtRtxSelected tells them apart. Saved as TensorRtSelected, its name before CUDA.
         private bool _tensorRtSelected = true;
         [DataMember]
         public bool TensorRtSelected
@@ -2768,6 +2866,8 @@ namespace VideoJaNai.ViewModels
             get => !DirectMlSelected;
             set => _tensorRtSelected = value;
         }
+
+        public bool CudaSelected => !DirectMlSelected;
 
         public bool TensorRtRtxSelected => Vm?.TensorRtRtxBackendSelected ?? false;
 
@@ -2785,6 +2885,7 @@ namespace VideoJaNai.ViewModels
         public void BackendChanged()
         {
             this.RaisePropertyChanged(nameof(TensorRtSelected));
+            this.RaisePropertyChanged(nameof(CudaSelected));
             this.RaisePropertyChanged(nameof(TensorRtRtxSelected));
             this.RaisePropertyChanged(nameof(DirectMlSelected));
             this.RaisePropertyChanged(nameof(ShowTrtEngineSettings));
@@ -3233,9 +3334,9 @@ namespace VideoJaNai.ViewModels
             }
         }
 
-        // Engine-settings UI is for the TensorRT backends (TensorRT-RTX too) and lives under Advanced
-        // settings.
-        public bool ShowTrtEngineSettings => ShowAdvancedSettings && TensorRtSelected;
+        // Engine-settings UI is for CUDA (its TensorRT and TensorRT-RTX engines) and lives under
+        // Advanced settings.
+        public bool ShowTrtEngineSettings => ShowAdvancedSettings && CudaSelected;
 
         public void AddModel()
         {
@@ -3331,30 +3432,30 @@ namespace VideoJaNai.ViewModels
                 valid = false;
                 validationText.Add(Vm.StorageMissingText);
             }
-            else if (!DirectMlSelected && Vm?.TensorRtGpuProblemText() is string tooOld)
+            else if (!DirectMlSelected && Vm?.CudaGpuProblemText() is string gpuProblem)
             {
                 valid = false;
-                validationText.Add(tooOld);
+                validationText.Add(gpuProblem);
             }
             else if (TensorRtRtxSelected && Vm?.TensorRtRtxComponentsMissingText() is string rtxMissing)
             {
                 valid = false;
                 validationText.Add(rtxMissing);
             }
-            else if (TensorRtSelected && Vm != null && !Vm.TensorRtInstalled)
+            else if (CudaSelected && Vm != null && !Vm.CudaReady)
             {
                 valid = false;
                 validationText.Add(DirectMlAvailable
                     ? "The TensorRT components are not installed (they are for NVIDIA GPUs). Select DirectML or install TensorRT in App Settings."
                     : "The TensorRT components are not installed. Install them from App Settings.");
             }
-            else if (TensorRtSelected && Vm?.TensorRtKernelsMissingText() is string kernelsMissing)
+            else if (CudaSelected && Vm?.TensorRtKernelsMissingText() is string kernelsMissing)
             {
                 valid = false;
                 validationText.Add(kernelsMissing);
             }
 
-            if (EncodeChecks.DirectMlFormatProblem(DirectMlSelected ? Backend.DirectMl : Backend.TensorRt, OutputPixFmt) is string dmlProblem)
+            if (EncodeChecks.DirectMlFormatProblem(DirectMlSelected ? Backend.DirectMl : Backend.Cuda, OutputPixFmt) is string dmlProblem)
             {
                 valid = false;
                 validationText.Add(dmlProblem);

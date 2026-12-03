@@ -121,6 +121,10 @@ namespace VideoJaNai.Core
             // capability 7.5 (TensorRtGpus), which counts as a non-NVIDIA GPU there. An NVIDIA GPU
             // whose compute capability isn't known counts as one TensorRT runs on, as before.
             public bool TensorRtCapable => Vendor == EncoderGroup.Nvidia && Nvidia?.TensorRtCapable != false;
+
+            // An NVIDIA GPU CUDA can run on with what's installed (CudaSupport): compute capability 7.5
+            // and up with TensorRT, 8.0 and up on the built-in CUDA kernels alone.
+            public bool CudaUsable(CudaSupport cuda) => Vendor == EncoderGroup.Nvidia && cuda.Usable(Nvidia);
         }
 
         public IReadOnlyList<Gpu> Gpus { get; }

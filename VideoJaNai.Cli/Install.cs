@@ -43,11 +43,12 @@ namespace VideoJaNai.Cli
         // A tree's root (where components.json, the updater and animejanai/ are) is usable once its
         // components are set up: the TensorRT runtime is there (in the tree, or the shared pack store's
         // that aji-runtime.json names), or the updater's hardware setup ran (a PC without an NVIDIA GPU
-        // needs no packs; DirectML ships in the core).
+        // needs no packs, DirectML and the built-in CUDA kernels ship in the core, and TensorRT may
+        // have been turned down; a components.json with only that decline doesn't count).
         public static bool IsSetUp(string root) =>
             File.Exists(Path.Join(root, "animejanai", "inference", Platform.Exe("aji_encode"))) &&
             (File.Exists(RuntimePacks.TrtexecPath(Path.Join(root, "animejanai", "inference"))) ||
-             File.Exists(Path.Join(root, "components.json")));
+             ComponentsFile.SetupRan(root));
 
         // --aji-dir: an animejanai folder, its inference folder, or a tree root.
         public static Install Find(string? ajiDir)
@@ -104,6 +105,12 @@ namespace VideoJaNai.Cli
         public bool AjiEncodeExists => File.Exists(Paths.AjiEncodePath);
         public bool TensorRtInstalled => File.Exists(Paths.TrtexecPath);
         public bool TensorRtRtxInstalled => RuntimePacks.TensorRtRtxInstalled(Paths.InferenceDirectory);
+        // libaji's built-in CUDA kernels (aji_cuda), which run without TensorRT on RTX 30 and newer
+        public bool CudaNativeAvailable => RuntimePacks.CudaNativeInstalled(Paths.InferenceDirectory);
+        // what CUDA has with this backend's engine fallback (TensorRT for Cuda, TensorRT-RTX for TensorRtRtx)
+        public CudaSupport CudaFor(Backend backend) => RuntimePacks.Cuda(backend, TensorRtInstalled, TensorRtRtxInstalled, CudaNativeAvailable);
+        // with either fallback, for choosing it
+        public CudaSupport CudaAnyFallback => RuntimePacks.CudaAnyFallback(TensorRtInstalled, TensorRtRtxInstalled, CudaNativeAvailable);
         public bool DirectMlInstalled => File.Exists(Path.Join(Paths.InferenceDirectory, "aji_dml.dll"));
 
         public bool IsGuiInstall => GuiInstallDir is string gui &&

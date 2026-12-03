@@ -140,23 +140,24 @@ namespace VideoJaNai.Core.Tests
             }
             else
             {
-                Assert.Contains("TensorRT only", Assert.Throws<RunException>(() => Resolve.PickBackend(null, null, install, old, [Gtx1080])).Message);
+                Assert.Contains("CUDA only", Assert.Throws<RunException>(() => Resolve.PickBackend(null, null, install, old, [Gtx1080])).Message);
             }
             Assert.Equal(tensorRt, Resolve.PickBackend(null, null, install, mixed, [Gtx1080, Rtx3080]));
             Assert.Equal(tensorRt, Resolve.PickBackend(null, null, install, null, [Rtx3080]));
 
             var e = Assert.Throws<RunException>(() => Resolve.PickBackend("tensorrt", null, install, old, [Gtx1080]));
-            Assert.StartsWith("TensorRT needs an NVIDIA GeForce RTX 20 / GTX 16 series or newer GPU (compute capability 7.5+); " +
+            Assert.StartsWith("CUDA needs an NVIDIA GeForce RTX 20 / GTX 16 series or newer GPU (compute capability 7.5+); " +
                               "NVIDIA GeForce GTX 1080 is compute 6.1.", e.Message);
-            Assert.Equal(Backend.TensorRt, Resolve.PickBackend("tensorrt", null, install, mixed, [Gtx1080, Rtx3080]));
+            Assert.Equal(Backend.Cuda, Resolve.PickBackend("tensorrt", null, install, mixed, [Gtx1080, Rtx3080]));
+            Assert.Equal(Backend.Cuda, Resolve.PickBackend("cuda", null, install, mixed, [Gtx1080, Rtx3080]));
             // no NVIDIA GPU at all: nothing changes (TensorRT is just missing there)
-            Assert.Equal(Backend.TensorRt, Resolve.PickBackend("tensorrt", null, install, null, []));
+            Assert.Equal(Backend.Cuda, Resolve.PickBackend("tensorrt", null, install, null, []));
 
-            // --device naming the old card, on TensorRT
-            var gpu = Assert.Throws<RunException>(() => Resolve.PickGpu("0", null, mixed, Backend.TensorRt));
-            Assert.StartsWith("TensorRT needs", gpu.Message);
+            // --device naming the old card, on CUDA
+            var gpu = Assert.Throws<RunException>(() => Resolve.PickGpu("0", null, mixed, Backend.Cuda));
+            Assert.StartsWith("CUDA needs", gpu.Message);
             Assert.Contains("GTX 1080 is compute 6.1", gpu.Message);
-            Assert.Equal(Rtx3080.Name, Resolve.PickGpu("1", null, mixed, Backend.TensorRt)!.Name);
+            Assert.Equal(Rtx3080.Name, Resolve.PickGpu("1", null, mixed, Backend.Cuda)!.Name);
             Assert.Equal(Gtx1080.Name, Resolve.PickGpu("0", null, mixed, Backend.DirectMl)!.Name);
         }
     }

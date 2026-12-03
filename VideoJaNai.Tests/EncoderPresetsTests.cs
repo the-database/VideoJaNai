@@ -253,13 +253,13 @@ namespace VideoJaNai.Tests
         }
 
         [Fact]
-        public void TensorRtOnlyOffersNvidiaGpus()
+        public void CudaOnlyOffersNvidiaGpus()
         {
             // DirectML behaviour; elsewhere the backend stays TensorRT
             Assert.SkipUnless(OperatingSystem.IsWindows(), "DirectML is Windows only");
             var vm = Load(NvidiaIntelProbeWithIds, directMl: true);
             vm.SelectedGpuChoiceIndex = 2;          // the UHD 770, then a backend it can't run
-            vm.SetBackendTensorRt();
+            vm.SetBackendCuda();
             Assert.True(vm.GpuChoiceVisible);       // one NVIDIA GPU: shown, named, nothing to choose
             Assert.False(vm.GpuChoiceEnabled);
             Assert.Equal([Auto("NVIDIA GeForce RTX 5090"), "NVIDIA GeForce RTX 5090"], vm.GpuChoices);
@@ -384,7 +384,8 @@ namespace VideoJaNai.Tests
         public void MissingKernelsForTheChosenGpuAreReported()
         {
             var vm = Load(TwoNvidiaProbe, directMl: false);
-            vm.SetBackendTensorRt();
+            vm.SetBackendCuda();
+            vm.SetFallbackTensorRt();
             vm.SelectedGpuChoiceIndex = 2;          // the 5050, whose kernels aren't installed
             vm.Components = [new ComponentItem("trt-runtime", 1, installed: true, recommended: true, preselect: true),
                              new ComponentItem("trt-sm89", 1, installed: true, recommended: false, preselect: true),
@@ -416,7 +417,7 @@ namespace VideoJaNai.Tests
 
             list.SelectedIndex = 2;
             Assert.Equal(UhdId, vm.SelectedGpuId);
-            vm.SetBackendTensorRt();
+            vm.SetBackendCuda();
             window.UpdateLayout();
             Assert.Equal(UhdId, vm.SelectedGpuId);
             vm.SetBackendDirectMl();

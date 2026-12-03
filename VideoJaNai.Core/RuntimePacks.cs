@@ -54,6 +54,26 @@ namespace VideoJaNai.Core
         public static string TrtexecPath(string inferenceDirectory) =>
             Path.GetFullPath(Path.Join(Read(inferenceDirectory)?.Trt ?? inferenceDirectory, Platform.Exe("trtexec")));
 
+        // libaji's built-in CUDA kernels (aji_cuda, beside libaji in the inference folder): CUDA can
+        // run without TensorRT on the GPUs they support.
+        public static bool CudaNativeInstalled(string inferenceDirectory) =>
+            File.Exists(Path.Join(inferenceDirectory, OperatingSystem.IsWindows() ? "aji_cuda.dll" : "libaji_cuda.so"));
+
+        // What CUDA has here for a backend (CudaSupport): its engine fallback's engines, TensorRT for
+        // CUDA (backend=CUDA runs TensorRT only), TensorRT-RTX for TensorRT-RTX (Windows).
+        public static CudaSupport Cuda(Backend backend, bool tensorRtInstalled, bool tensorRtRtxInstalled, bool nativeInstalled) =>
+            new(backend == Backend.TensorRtRtx ? Platform.TensorRtRtxAvailable && tensorRtRtxInstalled : tensorRtInstalled,
+                nativeInstalled, Platform.CudaNeedsTensorRt);
+
+        // With either engine fallback: the GPUs CUDA could run on, for choosing the fallback itself
+        // (Auto's TensorRT-RTX rule asks whether those are GPUs TensorRT-RTX is the default for).
+        public static CudaSupport CudaAnyFallback(bool tensorRtInstalled, bool tensorRtRtxInstalled, bool nativeInstalled) =>
+            new(tensorRtInstalled || (Platform.TensorRtRtxAvailable && tensorRtRtxInstalled), nativeInstalled, Platform.CudaNeedsTensorRt);
+
+        // The updater's components.json at a tree's root says the user turned the TensorRT component
+        // down ("declined": ["tensorrt"]): setup leaves it out until it's installed on purpose.
+        public static bool TensorRtDeclined(string root) => ComponentsFile.TensorRtDeclined(root);
+
         // TensorRT-RTX (Windows): aji_trtrtx.dll ships with libaji in the inference folder; its runtime
         // is the store's pack, or (an install from before the store) in the inference folder too.
         public static bool TensorRtRtxInstalled(string inferenceDirectory)

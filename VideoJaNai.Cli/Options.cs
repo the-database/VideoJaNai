@@ -44,7 +44,7 @@ namespace VideoJaNai.Cli
         public int? Height;
         public int? ResizePercent;
 
-        public string? Backend;               // auto, tensorrt, tensorrt-rtx, directml
+        public string? Backend;               // auto, cuda, tensorrt, tensorrt-rtx, directml
         public string? Device;                // auto, a number from `devices`, an id or a name
         public string? EngineSettings;
         public string? AjiDir;
@@ -53,7 +53,13 @@ namespace VideoJaNai.Cli
         public string BaseDir = "";
 
         public static readonly IReadOnlyList<string> Presets = ["balanced", "performance", "balanced-sharp", "performance-sharp"];
-        public static readonly IReadOnlyList<string> Backends = ["auto", "tensorrt", "tensorrt-rtx", "directml"];
+        // cuda: CUDA, its engine fallback chosen as Auto does; tensorrt / tensorrt-rtx: CUDA with that
+        // fallback (the names from before CUDA). cuda-native is read as cuda.
+        public static readonly IReadOnlyList<string> Backends = ["auto", "cuda", "tensorrt", "tensorrt-rtx", "directml"];
+
+        public static string? ParseBackend(string v) =>
+            v.Trim().Equals("cuda-native", StringComparison.OrdinalIgnoreCase) ? "cuda"
+            : Backends.FirstOrDefault(c => c.Equals(v.Trim(), StringComparison.OrdinalIgnoreCase));
         public static readonly IReadOnlyList<string> Deinterlaces = ["off", "ivtc", "bwdif"];
         public static readonly IReadOnlyList<string> SquarePixelModes = ["off", "before", "after"];
         public static readonly IReadOnlyList<string> PixFmts = ["yuv420p10", "yuv420p", "yuv444p10", "yuv444p"];

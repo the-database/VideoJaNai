@@ -481,7 +481,8 @@
                 <Border Classes="border">
                   <StackPanel Margin="10">
                     <ContentControl Classes="hint" Margin="0,0,0,8" HorizontalAlignment="Left" ToolTip.Tip="{x:Static lang:Resources.UseNativeKernelsDescription}">
-                      <CheckBox IsChecked="{Binding CurrentWorkflow.UseNativeKernels}" Content="{x:Static lang:Resources.UseNativeKernelsLabel}" />
+                      <CheckBox IsChecked="{Binding CurrentWorkflow.UseNativeKernels}" Content="{x:Static lang:Resources.UseNativeKernelsLabel}"
+                                IsEnabled="{Binding NativeKernelsSettingEnabled}" />
                     </ContentControl>
                     <StackPanel Orientation="Horizontal" Margin="0,0,0,5">
                       <ContentControl Classes="hint" Content="Engine Type">
@@ -695,18 +696,38 @@
                 <ContentControl Classes="hint" Content="{x:Static lang:Resources.UpscalingBackendLabel}">
                   <ToolTip.Tip>
                     <StackPanel Spacing="6">
-                      <TextBlock TextWrapping="Wrap" xml:space="preserve"><Bold>TensorRT</Bold>: <Run Text="{x:Static lang:Resources.UpscalingBackendDescriptionTensorRt}" /></TextBlock>
-                      <TextBlock TextWrapping="Wrap" xml:space="preserve"><Bold>TensorRT-RTX</Bold>: <Run Text="{x:Static lang:Resources.UpscalingBackendDescriptionTensorRtRtx}" /></TextBlock>
+                      <TextBlock TextWrapping="Wrap" xml:space="preserve"><Bold>CUDA</Bold>: <Run Text="{x:Static lang:Resources.UpscalingBackendDescriptionCuda}" /></TextBlock>
                       <TextBlock TextWrapping="Wrap" xml:space="preserve"><Bold>DirectML</Bold>: <Run Text="{x:Static lang:Resources.UpscalingBackendDescriptionDirectMl}" /></TextBlock>
                     </StackPanel>
                   </ToolTip.Tip>
                 </ContentControl>
-                <ToggleButton IsChecked="{Binding TensorRtBackendSelected}" Content="TensorRT" Command="{Binding SetBackendTensorRt}"
-                              ToolTip.Tip="{x:Static lang:Resources.UpscalingBackendDescriptionTensorRt}" />
-                <ToggleButton IsChecked="{Binding TensorRtRtxBackendSelected}" Content="TensorRT-RTX" Command="{Binding SetBackendTensorRtRtx}"
-                              ToolTip.Tip="{x:Static lang:Resources.UpscalingBackendDescriptionTensorRtRtx}" />
+                <ToggleButton IsChecked="{Binding CudaBackendSelected}" Content="CUDA" Command="{Binding SetBackendCuda}"
+                              ToolTip.Tip="{x:Static lang:Resources.UpscalingBackendDescriptionCuda}" />
                 <ToggleButton IsChecked="{Binding DirectMlBackendSelected}" Content="DirectML" Command="{Binding SetBackendDirectMl}"
                               ToolTip.Tip="{x:Static lang:Resources.UpscalingBackendDescriptionDirectMl}" />
+              </StackPanel>
+              <!-- CUDA's engines for the models its built-in kernels can't run (TensorRT-RTX: Windows) -->
+              <StackPanel Orientation="Horizontal" Margin="10,0,0,10" IsVisible="{Binding ShowEngineFallback}">
+                <ContentControl Classes="hint" Content="{x:Static lang:Resources.EngineFallbackLabel}">
+                  <ToolTip.Tip>
+                    <StackPanel Spacing="6">
+                      <TextBlock TextWrapping="Wrap" Text="{x:Static lang:Resources.EngineFallbackDescription}" />
+                      <TextBlock TextWrapping="Wrap" xml:space="preserve"><Bold>TensorRT</Bold>: <Run Text="{x:Static lang:Resources.UpscalingBackendDescriptionTensorRt}" /></TextBlock>
+                      <TextBlock TextWrapping="Wrap" xml:space="preserve"><Bold>TensorRT-RTX</Bold>: <Run Text="{x:Static lang:Resources.UpscalingBackendDescriptionTensorRtRtx}" /></TextBlock>
+                    </StackPanel>
+                  </ToolTip.Tip>
+                </ContentControl>
+                <ToggleButton IsChecked="{Binding FallbackAutoSelected}" Content="{x:Static lang:Resources.EngineFallbackAutoLabel}" Command="{Binding SetFallbackAuto}"
+                              ToolTip.Tip="{x:Static lang:Resources.EngineFallbackDescription}" />
+                <ToggleButton IsChecked="{Binding FallbackTensorRtSelected}" Content="TensorRT" Command="{Binding SetFallbackTensorRt}"
+                              ToolTip.Tip="{x:Static lang:Resources.UpscalingBackendDescriptionTensorRt}" />
+                <ToggleButton IsChecked="{Binding FallbackTensorRtRtxSelected}" Content="TensorRT-RTX" Command="{Binding SetFallbackTensorRtRtx}"
+                              ToolTip.Tip="{x:Static lang:Resources.UpscalingBackendDescriptionTensorRtRtx}" />
+              </StackPanel>
+              <!-- CUDA without TensorRT: the built-in kernels alone -->
+              <StackPanel Orientation="Horizontal" Margin="10,0,0,10" Spacing="4" IsVisible="{Binding ShowCudaNote}">
+                <materialIcons:MaterialIcon Kind="Information" Width="14" Height="14" VerticalAlignment="Center" />
+                <TextBlock VerticalAlignment="Center" TextWrapping="Wrap" MaxWidth="600" Text="{Binding CudaNoteText}" />
               </StackPanel>
               <StackPanel Orientation="Horizontal" Margin="10,10,0,10" IsVisible="{Binding GpuChoiceVisible}">
                 <ContentControl Classes="hint" Content="{x:Static lang:Resources.GpuLabel}" ToolTip.Tip="{x:Static lang:Resources.GpuDescription}" />

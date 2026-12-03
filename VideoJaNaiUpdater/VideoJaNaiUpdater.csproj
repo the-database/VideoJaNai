@@ -17,6 +17,8 @@
     <Compile Include="..\VideoJaNai.Core\NvidiaGpus.cs" Link="NvidiaGpus.cs" />
     <!-- which copy this is for the pack store (installed or zip copy, its own ref, its store) -->
     <Compile Include="..\VideoJaNai.Core\StoreCopy.cs" Link="StoreCopy.cs" />
+    <!-- components.json and the TensorRT choice (the tensorrt alias and the declined mark) -->
+    <Compile Include="..\VideoJaNai.Core\ComponentChoices.cs" Link="ComponentChoices.cs" />
   </ItemGroup>
 
 </Project>

@@ -6,16 +6,20 @@ using System.Text.RegularExpressions;
 
 namespace VideoJaNai.Core
 {
-    public enum Backend { TensorRt, TensorRtRtx, DirectMl }
+    // The NVIDIA backend is CUDA: libaji's built-in CUDA kernels first (RTX 30 and newer), TensorRT
+    // engines for the models they can't run. TensorRtRtx is CUDA with TensorRT-RTX as that fallback
+    // (Windows): the conf names it, so libaji loads aji_trtrtx.
+    public enum Backend { Cuda, TensorRtRtx, DirectMl }
 
     public static class BackendNames
     {
-        // [global] backend= in the conf
+        // [global] backend= in the conf. libaji reads CUDA as it read TensorRT (an older libaji
+        // treats an unknown name as TensorRT too).
         public static string Conf(Backend b) => b switch
         {
             Backend.DirectMl => "DirectML",
             Backend.TensorRtRtx => "TensorRT-RTX",
-            _ => "TensorRT",
+            _ => "CUDA",
         };
 
         // aji_encode --backend (must agree with the conf's)
@@ -23,22 +27,27 @@ namespace VideoJaNai.Core
         {
             Backend.DirectMl => "directml",
             Backend.TensorRtRtx => "tensorrt-rtx",
-            _ => "tensorrt",
+            _ => "cuda",
         };
 
         public static string Label(Backend b) => b switch
         {
             Backend.DirectMl => "DirectML",
-            Backend.TensorRtRtx => "TensorRT-RTX",
-            _ => "TensorRT",
+            Backend.TensorRtRtx => "CUDA (TensorRT-RTX)",
+            _ => "CUDA",
         };
 
-        // The backend the settings pick, the GUI's rule: DirectML when chosen (Windows), else
-        // TensorRT-RTX when chosen, or when nobody chose and it is installed (Windows), else TensorRT.
-        public static Backend Resolve(bool? useDirectMl, bool? useTensorRtRtx, bool tensorRtRtxInstalled) =>
+        // The backend the settings pick, the GUI's rule: DirectML when chosen (Windows), else CUDA,
+        // with its engine fallback (useTensorRtRtx: true TensorRT-RTX, false TensorRT, null Auto;
+        // TensorRT-RTX is Windows only). Auto is TensorRT-RTX when it's installed and either the GPU
+        // is one it's the default for or TensorRT isn't installed; else TensorRT (or, with neither
+        // installed, the CUDA kernels alone, which the conf asks for the same way).
+        public static Backend Resolve(bool? useDirectMl, bool? useTensorRtRtx, bool tensorRtRtxInstalled,
+                                      bool tensorRtInstalled = true, bool tensorRtRtxDefaultGpu = true) =>
             useDirectMl == true && Platform.DirectMlAvailable ? Backend.DirectMl
-            : Platform.TensorRtRtxAvailable && (useTensorRtRtx ?? tensorRtRtxInstalled) ? Backend.TensorRtRtx
-            : Backend.TensorRt;
+            : Platform.TensorRtRtxAvailable && (useTensorRtRtx ?? (tensorRtRtxInstalled && (tensorRtRtxDefaultGpu || !tensorRtInstalled)))
+                ? Backend.TensorRtRtx
+            : Backend.Cuda;
     }
 
     // One model step of a chain, as the conf writes it.
