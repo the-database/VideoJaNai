@@ -88,15 +88,17 @@ jobs:
 
     # The "full package" is the slim core. Split volumes (.7z.001, ...) because the updater's
     # --apply path discovers and downloads full-package-*.7z.NNN parts.
+    # -mmt=8: twice the runner's 4 vCPUs keeps them busy; same archive size, ~15% less time.
     - name: Create 7zip archive of the artifact (full package)
-      run: 7z a -t7z -mx=9 -v1900m VideoJaNai-full-package-${{ github.event.inputs.release_version }}.7z ./publish/VideoJaNai-v${{ github.event.inputs.release_version }}
+      run: 7z a -t7z -mx=9 -mmt=8 -v1900m VideoJaNai-full-package-${{ github.event.inputs.release_version }}.7z ./publish/VideoJaNai-v${{ github.event.inputs.release_version }}
 
     # The command line's download: the tree's contents at the zip's root, as mangajanai's.
+    # -mx=5: Deflate at -mx=9 takes ~5x as long for ~1% less size (218 MB -> 221 MB at -mx=5).
     - name: Create videojanai-windows-x64.zip
       shell: pwsh
       run: |
         Push-Location "publish/videojanai-cli-v${{ github.event.inputs.release_version }}"
-        7z a -tzip -mx=9 "$env:GITHUB_WORKSPACE/videojanai-windows-x64.zip" *
+        7z a -tzip -mx=5 "$env:GITHUB_WORKSPACE/videojanai-windows-x64.zip" *
         Pop-Location
 
     # manifest.json is uploaded standalone so the updater can compare heavy deps before downloading.
@@ -175,7 +177,25 @@ jobs:
         apt-get install -y -qq clang zlib1g-dev
         dotnet publish VideoJaNai.Cli/VideoJaNai.Cli.csproj -c Release -r linux-x64 -p:Version="$VER" -o cli-publish
 
+    # The TensorRT .debs (1.9 GB; 1.5-3 min from NVIDIA's repo, then reused) kept between releases,
+    # keyed on the TensorRT pin. The assembler still checks each against its SHA-256.
+    - name: TensorRT .deb cache key
+      id: trt-debs
+      run: |
+        trt=$(sed -n 's/^const string TrtVersion *= *"\(.*\)";.*/\1/p' BuildVideoJaNai/Program.cs)
+        cuda=$(sed -n 's/^const string TrtCudaVersion *= *"\(.*\)";.*/\1/p' BuildVideoJaNai/Program.cs)
+        test -n "$trt" && test -n "$cuda"
+        echo "key=trt-debs-linux-x64-$trt-cuda$cuda" >> "$GITHUB_OUTPUT"
+
+    - name: Restore the TensorRT .debs
+      uses: actions/cache@v6
+      with:
+        path: trt-deb-cache
+        key: ${{ steps.trt-debs.outputs.key }}
+
     - name: Assemble package (linux-x64, with packs + offline package + the command line's tree)
+      env:
+        TRT_DEB_CACHE: trt-deb-cache
       run: ./publish/BuildVideoJaNai "$VER" --target linux-x64 --app-dir app-publish --updater updater-publish/VideoJaNaiUpdater --packs --store --offline --cli cli-publish/videojanai
 
     - name: Package videojanai-linux-x64.tar.zst
