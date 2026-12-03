@@ -120,6 +120,19 @@ namespace VideoJaNai.ViewModels
 
         public bool IsInstalled => _updateManagerService.IsInstalled;
 
+        // The Linux AppImage: no updater, so no Components page; its AppRun installs TensorRT when
+        // run with --tensorrt (the way back after --no-tensorrt).
+        private bool OnAppImage => OperatingSystem.IsLinux() && !_updateManagerService.IsInstalled;
+
+        // How to install TensorRT here, for the messages where CUDA lacks it.
+        private string InstallTensorRtText =>
+            OnAppImage ? "Run the AppImage with --tensorrt to install it." : "Install it in App Settings > Components.";
+
+        // Added to a model's failure when the built-in CUDA kernels can't run it.
+        private string NativeOnlyHintText =>
+            OnAppImage ? "Running the AppImage with --tensorrt installs TensorRT, which runs models the built-in CUDA kernels can't."
+                : CudaSupport.NativeOnlyHint;
+
         private bool _showCheckUpdateButton = true;
         public bool ShowCheckUpdateButton
         {
@@ -349,7 +362,7 @@ namespace VideoJaNai.ViewModels
             CudaBackendSelected && !TensorRtRtxBackendSelected && Cuda.State(NvidiaGpus) == CudaState.NativeOnly;
 
         // App Settings' line under the backend while CUDA runs without TensorRT.
-        public string CudaNoteText => CudaNativeOnly ? $"{CudaSupport.NativeOnlyNote} Install it from Components." : "";
+        public string CudaNoteText => CudaNativeOnly ? $"{CudaSupport.NativeOnlyNote} {(OnAppImage ? InstallTensorRtText : "Install it from Components.")}" : "";
         public bool ShowCudaNote => CudaNativeOnly;
 
         // native=off means nothing without TensorRT (libaji runs the built-in kernels regardless).
@@ -412,7 +425,7 @@ namespace VideoJaNai.ViewModels
             }
             var needsTensorRt = cuda.State(NvidiaGpus) == CudaState.NeedsTensorRt;
             var text = problem + (needsTensorRt
-                ? (UpscaleWorkflow.DirectMlAvailable ? " Install it in App Settings > Components, or select DirectML." : " Install it in App Settings > Components.")
+                ? (UpscaleWorkflow.DirectMlAvailable ? " Install it in App Settings > Components, or select DirectML." : " " + InstallTensorRtText)
                 : UpscaleWorkflow.DirectMlAvailable ? " Select DirectML in App Settings."
                 : " On Linux, VideoJaNai upscales on CUDA only.");
             // TensorRT-RTX is installed but the TensorRT fallback is chosen: switching the fallback runs it
@@ -701,7 +714,7 @@ namespace VideoJaNai.ViewModels
         public PreviewWindowViewModel CreatePreview()
         {
             _preview = new PreviewWindowViewModel(StartPreviewSession, ConsoleQueueEnqueue,
-                                                  () => CudaNativeOnly ? CudaSupport.NativeOnlyHint : null);
+                                                  () => CudaNativeOnly ? NativeOnlyHintText : null);
             return _preview;
         }
 
@@ -1237,7 +1250,7 @@ namespace VideoJaNai.ViewModels
             ResetNativeKernels(CurrentJob());
             if (CudaNativeOnly)
             {
-                ConsoleQueueEnqueue($"{CudaSupport.NativeOnlyNote} Install it in App Settings > Components.");
+                ConsoleQueueEnqueue($"{CudaSupport.NativeOnlyNote} {InstallTensorRtText}");
             }
             _preview?.RequestClose();
             Upscaling = true;
@@ -1373,7 +1386,7 @@ namespace VideoJaNai.ViewModels
             {
                 Directory.CreateDirectory(Path.GetDirectoryName(video.Output)!);
                 var result = await RunUpscaleSingle(video.Input, video.Output, ct);
-                var failure = CudaNativeOnly && result.NativeModelUnsupported ? $"{result.Failure}. {CudaSupport.NativeOnlyHint.TrimEnd('.')}" : result.Failure;
+                var failure = CudaNativeOnly && result.NativeModelUnsupported ? $"{result.Failure}. {NativeOnlyHintText.TrimEnd('.')}" : result.Failure;
                 return result.Written ? (null, false, result.FinishedWithDamage, result.HeldFrames) : (failure, result.StoppedOnDamage, null, null);
             }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception)

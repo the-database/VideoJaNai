@@ -323,6 +323,7 @@ namespace VideoJaNai.Tests
             Assert.False(vm.NativeKernelsSettingEnabled);
             Assert.Null(vm.CudaGpuProblemText());
             Assert.StartsWith("TensorRT isn't installed", vm.CudaNoteText);
+            Assert.EndsWith(OperatingSystem.IsLinux() ? "Run the AppImage with --tensorrt to install it." : "Install it from Components.", vm.CudaNoteText);
             vm.CurrentWorkflow!.UseNativeKernels = false;
             Assert.True(vm.CurrentJob().UseNativeKernels);
 
@@ -384,7 +385,8 @@ namespace VideoJaNai.Tests
                 var why = vm.CudaGpuProblemText();
                 Assert.NotNull(why);
                 Assert.Contains("TensorRT component", why);
-                Assert.Contains("Install it in App Settings > Components", why);
+                // the fake updater isn't installed: on Linux that's the AppImage, which has no Components page
+                Assert.Contains(OperatingSystem.IsLinux() ? "Run the AppImage with --tensorrt" : "Install it in App Settings > Components", why);
 
                 // next to an RTX 3080 the built-in kernels run on that one
                 Assert.Null(LoadOn(State(null, false), Rtx2080, Rtx3080).CudaGpuProblemText());

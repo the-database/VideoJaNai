@@ -85,34 +85,18 @@ target="${APPIMAGE:-$HERE/AppRun}"
 # installed unless turned down: "declined": ["tensorrt"] in $DATA/components.json, the mark the
 # updater keeps for other installs (the app reads it from there too). Declined, it isn't installed
 # while it isn't already (no aji-runtime.json): AJI_RUNTIME_JSON then names no file, and libaji runs
-# without the store. Once installed it stays current until --no-tensorrt frees it.
+# without the store. Once installed it stays current until --no-tensorrt frees it. The background
+# install checks the mark again right before it installs TensorRT; --no-tensorrt during a running
+# install leaves $DATA/.tensorrt-remove, and the next start frees what that install put in.
 components="$DATA/components.json"
-trt_declined() {
-    [ -f "$components" ] && tr -d ' \t\r\n' < "$components" | grep -q '"declined":\[[^]]*"tensorrt"'
-}
-case "${1:-}" in
-  --no-tensorrt)
-    printf '{\n  "declined": [\n    "tensorrt"\n  ]\n}\n' > "$components"
-    if [ -f "$AJI_RUNTIME_JSON" ] && [ -x "$HERE/aji-runtime" ]; then
-        if "$HERE/aji-runtime" unref --app-id videojanai-appimage --app-path "$target"; then
-            rm -f "$AJI_RUNTIME_JSON" "$stamp"
-        else
-            echo "warning: couldn't free TensorRT from the pack store; it stays installed" >&2
-        fi
-    fi
-    echo "TensorRT turned down: it isn't installed. Upscaling runs on the built-in CUDA kernels (RTX 30 and newer)."
-    echo "Run with --tensorrt to install it again."
-    exit 0
-    ;;
-  --tensorrt)
-    rm -f "$components"
-    echo "TensorRT installs on the next launch."
-    exit 0
-    ;;
-esac
-
-need_trt=0
-need_rife=0
+trt_remove="$DATA/.tensorrt-remove"
+# (a string, so the background install runs the same check)
+declined_check='[ -f "$components" ] && tr -d " \t\r\n" < "$components" | grep -q "\"declined\":\[[^]]*\"tensorrt\""'
+trt_declined() { eval "$declined_check"; }
+# One install at a time; the lock holds the installing shell's pid, so a lock left by an install
+# that was killed (shutdown, ...) is noticed and cleared on the next launch.
+lock="$DATA/.fetch.lock"
+fetch_running() { [ -f "$lock" ] && kill -0 "$(cat "$lock" 2>/dev/null)" 2>/dev/null; }
 # TensorRT needs an NVIDIA GPU of compute capability 7.5+ (GeForce RTX 20 / GTX 16 series or newer;
 # VideoJaNai.Core's TensorRtGpus.MinComputeCapability). A PC whose NVIDIA GPUs are all older gets no
 # TensorRT install, since it can't run there (the app says why). A driver that can't report
@@ -149,27 +133,95 @@ ref_current() {
     case "$out" in *"\"app_path\": \"$esc\""*) return 0 ;; esac
     return 1
 }
+# Whether an NVIDIA GPU runs the built-in CUDA kernels (compute capability 8.0+, GeForce RTX 30 and
+# newer): 0 yes, 1 no, 2 the driver can't say.
+NATIVE_MIN_COMPUTE=80
+native_gpu() {
+    caps="$(nvidia-smi --query-gpu=compute_cap --format=csv,noheader 2>/dev/null)" || return 2
+    [ -n "$caps" ] || return 2
+    set -f
+    for c in $caps; do
+        major="${c%%.*}"
+        minor="${c#*.}"
+        case "$major$minor" in
+            ''|*[!0-9]*) set +f; return 2 ;;
+            *) if [ $((major * 10 + minor)) -ge $NATIVE_MIN_COMPUTE ]; then set +f; return 0; fi ;;
+        esac
+    done
+    set +f
+    return 1
+}
+# Frees TensorRT from this AppImage: drops its ref in the store (whose files go once no app uses
+# them) and the aji-runtime.json naming them. True when TensorRT is no longer this AppImage's.
+trt_free() {
+    [ -f "$AJI_RUNTIME_JSON" ] || return 0
+    [ -x "$HERE/aji-runtime" ] || return 1
+    "$HERE/aji-runtime" unref --app-id videojanai-appimage --app-path "$target" || return 1
+    rm -f "$AJI_RUNTIME_JSON" "$stamp"
+}
+case "${1:-}" in
+  --no-tensorrt)
+    printf '{\n  "declined": [\n    "tensorrt"\n  ]\n}\n' > "$components"
+    if fetch_running; then
+        : > "$trt_remove"
+        echo "TensorRT turned down. A download is in progress; TensorRT is removed on the next start."
+    elif [ ! -f "$AJI_RUNTIME_JSON" ]; then
+        rm -f "$trt_remove"
+        echo "TensorRT turned down: it won't be installed."
+    elif trt_free; then
+        rm -f "$trt_remove"
+        echo "TensorRT turned down and removed from this AppImage; its files are freed once no app uses them."
+    else
+        : > "$trt_remove"
+        echo "TensorRT turned down, but removing it failed; it's tried again on the next start." >&2
+    fi
+    rc=0
+    native_gpu || rc=$?
+    if nvidia-smi -L >/dev/null 2>&1 && [ $rc = 1 ]; then
+        echo "This GPU (RTX 20 / GTX 16 series) needs TensorRT to upscale. Run with --tensorrt to install it again."
+    elif [ $rc = 0 ]; then
+        echo "Upscaling runs on the built-in CUDA kernels; models they can't run fail. Run with --tensorrt to install it again."
+    else
+        echo "Run with --tensorrt to install it again."
+    fi
+    exit 0
+    ;;
+  --tensorrt)
+    rm -f "$components" "$trt_remove"
+    echo "TensorRT installs on the next launch."
+    exit 0
+    ;;
+esac
+
+# a --no-tensorrt during an install: free what that install put in, once it's done
+if [ -f "$trt_remove" ] && ! fetch_running; then
+    if ! trt_declined || trt_free; then
+        rm -f "$trt_remove"
+    fi
+fi
+
+need_trt=0
+need_rife=0
 if nvidia-smi -L >/dev/null 2>&1 && trt_gpu && [ -x "$HERE/aji-runtime" ] && [ -n "$url" ] && [ -n "$sha" ] &&
    { [ -f "$AJI_RUNTIME_JSON" ] || ! trt_declined; } &&
    { [ ! -f "$AJI_RUNTIME_JSON" ] || [ "$(cat "$stamp" 2>/dev/null)" != "$ver" ] || ! ref_current; }; then
     need_trt=1
 fi
 ls "$AJ/rife"/*.onnx >/dev/null 2>&1 || need_rife=1
-# One install at a time; the lock holds the installing shell's pid, so a lock left by an install
-# that was killed (shutdown, ...) is noticed and cleared on the next launch.
-lock="$DATA/.fetch.lock"
-if [ -f "$lock" ] && ! kill -0 "$(cat "$lock" 2>/dev/null)" 2>/dev/null; then
+if [ -f "$lock" ] && ! fetch_running; then
     rm -f "$lock"
 fi
 if { [ $need_trt = 1 ] || [ $need_rife = 1 ]; } && [ ! -f "$lock" ]; then
     cp -f "$HERE/7zz" "$DATA/7zz" 2>/dev/null || true
     cp -f "$HERE/aji-runtime" "$DATA/aji-runtime" 2>/dev/null || true
-    export DATA AJ relbase ver url sha stamp target need_trt need_rife lock
+    export DATA AJ relbase ver url sha stamp target need_trt need_rife lock components declined_check
     # setsid: its own session, so closing the app (or Ctrl+C in its terminal) doesn't stop it
     fetcher='
         echo $$ > "$lock"
         trap '\''rm -f "$lock"'\'' EXIT
-        if [ "$need_trt" = 1 ]; then
+        if [ "$need_trt" = 1 ] && [ ! -f "$AJI_RUNTIME_JSON" ] && eval "$declined_check"; then
+            echo "VideoJaNai: TensorRT was turned down; not installing it."
+        elif [ "$need_trt" = 1 ]; then
             echo "VideoJaNai: installing TensorRT into the shared pack store (one-time)..."
             if "$DATA/aji-runtime" ensure --app-id videojanai-appimage --app-path "$target" \
                    --app-version "$ver" --index "$url" --index-sha256 "$sha" --want trt --aji-dir "$AJ/inference"; then
