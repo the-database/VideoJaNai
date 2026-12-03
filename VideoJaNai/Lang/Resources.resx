@@ -433,7 +433,7 @@
     <value>GPU</value>
   </data>
   <data name="GpuDescription" xml:space="preserve">
-    <value>The GPU that does the upscale. Auto picks the graphics card: on DirectML, the GPU Windows ranks for high performance; on TensorRT, the NVIDIA GPU CUDA lists first (usually the most powerful). Choose one when this PC has more than one GPU and Auto picks the wrong one. Integrated graphics are listed last and upscale much slower than a graphics card.</value>
+    <value>The GPU that does the upscale. Auto picks the graphics card: on DirectML, the GPU Windows ranks for high performance; on CUDA, the NVIDIA GPU CUDA lists first (usually the most powerful). Choose one when this PC has more than one GPU and Auto picks the wrong one. Integrated graphics are listed last and upscale much slower than a graphics card.</value>
   </data>
   <data name="GpuAutoLabel" xml:space="preserve">
     <value>Auto</value>
@@ -640,7 +640,7 @@
     <value>Post-processing</value>
   </data>
   <data name="TensorRtRtxComponentsMissingText" xml:space="preserve">
-    <value>TensorRT-RTX needs these components: {0}. Install them in App Settings &gt; Components, or select another backend.</value>
+    <value>TensorRT-RTX needs these components: {0}. Install them in App Settings &gt; Components, or choose another engine fallback.</value>
   </data>
   <data name="UpscalingBackendDescriptionCuda" xml:space="preserve">
     <value>Fastest option, NVIDIA only. On RTX 30 and newer GPUs, models run on built-in CUDA kernels; models they can't run, and every model on RTX 20 / GTX 16 series GPUs, run on TensorRT engines (the engine fallback).</value>
