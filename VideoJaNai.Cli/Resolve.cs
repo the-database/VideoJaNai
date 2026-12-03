@@ -274,10 +274,16 @@ namespace VideoJaNai.Cli
             var cuda = install.CudaFor(backend);
             if (backend != Backend.DirectMl && cuda.ProblemText(nvidia) is string problem)
             {
-                throw new RunException(problem + (cuda.State(nvidia) == CudaState.NeedsTensorRt
+                var needsTensorRt = cuda.State(nvidia) == CudaState.NeedsTensorRt;
+                // the TensorRT fallback chosen with TensorRT-RTX installed: that one would run it
+                var rtx = needsTensorRt && backend == Backend.Cuda && Platform.TensorRtRtxAvailable && install.TensorRtRtxInstalled &&
+                          install.CudaFor(Backend.TensorRtRtx).State(nvidia) == CudaState.Full
+                    ? " TensorRT-RTX is installed, so --backend tensorrt-rtx also works."
+                    : "";
+                throw new RunException(problem + (needsTensorRt
                     ? " Run `videojanai setup --tensorrt`" + (Platform.DirectMlAvailable ? ", or use --backend directml." : ".")
                     : Platform.DirectMlAvailable ? " Use --backend directml."
-                    : " On Linux, VideoJaNai upscales on CUDA only."));
+                    : " On Linux, VideoJaNai upscales on CUDA only.") + rtx);
             }
             return backend;
         }

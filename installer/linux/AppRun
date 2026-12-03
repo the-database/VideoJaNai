@@ -13,6 +13,9 @@ HERE="$(dirname "$(readlink -f "$0")")"
 # Desktop integration:
 #   <AppImage> --install     register a menu entry
 #   <AppImage> --uninstall   remove it
+# TensorRT (see below):
+#   <AppImage> --no-tensorrt   turn it down: it isn't installed, and is freed from the store if it was
+#   <AppImage> --tensorrt      take that back: it installs on the next launch
 case "${1:-}" in
   --install|--uninstall)
     APPS="${XDG_DATA_HOME:-$HOME/.local/share}/applications"
@@ -33,7 +36,7 @@ case "${1:-}" in
 [Desktop Entry]
 Type=Application
 Name=VideoJaNai
-Comment=Upscale videos with ONNX models on NVIDIA TensorRT
+Comment=Upscale videos with ONNX models on NVIDIA GPUs (CUDA)
 Exec="$target"
 TryExec=$target
 Icon=videojanai
@@ -76,14 +79,44 @@ sha="$(sed -n 's/.*"index_sha256": *"\([0-9a-f]*\)".*/\1/p' "$manifest" 2>/dev/n
 export AJI_RUNTIME_JSON="$AJ/inference/aji-runtime.json"
 stamp="$DATA/aji-runtime.stamp"
 target="${APPIMAGE:-$HERE/AppRun}"
+
+# TensorRT is optional: the CUDA backend runs on libaji's built-in CUDA kernels (libaji_cuda.so, in
+# the image) on GeForce RTX 30 and newer without it, while RTX 20 / GTX 16 series GPUs need it. It's
+# installed unless turned down: "declined": ["tensorrt"] in $DATA/components.json, the mark the
+# updater keeps for other installs (the app reads it from there too). Declined, it isn't installed
+# while it isn't already (no aji-runtime.json): AJI_RUNTIME_JSON then names no file, and libaji runs
+# without the store. Once installed it stays current until --no-tensorrt frees it.
+components="$DATA/components.json"
+trt_declined() {
+    [ -f "$components" ] && tr -d ' \t\r\n' < "$components" | grep -q '"declined":\[[^]]*"tensorrt"'
+}
+case "${1:-}" in
+  --no-tensorrt)
+    printf '{\n  "declined": [\n    "tensorrt"\n  ]\n}\n' > "$components"
+    if [ -f "$AJI_RUNTIME_JSON" ] && [ -x "$HERE/aji-runtime" ]; then
+        if "$HERE/aji-runtime" unref --app-id videojanai-appimage --app-path "$target"; then
+            rm -f "$AJI_RUNTIME_JSON" "$stamp"
+        else
+            echo "warning: couldn't free TensorRT from the pack store; it stays installed" >&2
+        fi
+    fi
+    echo "TensorRT turned down: it isn't installed. Upscaling runs on the built-in CUDA kernels (RTX 30 and newer)."
+    echo "Run with --tensorrt to install it again."
+    exit 0
+    ;;
+  --tensorrt)
+    rm -f "$components"
+    echo "TensorRT installs on the next launch."
+    exit 0
+    ;;
+esac
+
 need_trt=0
 need_rife=0
 # TensorRT needs an NVIDIA GPU of compute capability 7.5+ (GeForce RTX 20 / GTX 16 series or newer;
 # VideoJaNai.Core's TensorRtGpus.MinComputeCapability). A PC whose NVIDIA GPUs are all older gets no
 # TensorRT install, since it can't run there (the app says why). A driver that can't report
-# compute_cap counts its GPUs as new enough, as before. On Linux the CUDA backend needs TensorRT on
-# every GPU for now (aji_encode loads the CUDA runtime from its pack; Platform.CudaNeedsTensorRt), so
-# it is always installed here; once that changes, RTX 30 and newer can run without it.
+# compute_cap counts its GPUs as new enough, as before.
 TRT_MIN_COMPUTE=75
 trt_gpu() {
     caps="$(nvidia-smi --query-gpu=compute_cap --format=csv,noheader 2>/dev/null)" || return 0
@@ -117,6 +150,7 @@ ref_current() {
     return 1
 }
 if nvidia-smi -L >/dev/null 2>&1 && trt_gpu && [ -x "$HERE/aji-runtime" ] && [ -n "$url" ] && [ -n "$sha" ] &&
+   { [ -f "$AJI_RUNTIME_JSON" ] || ! trt_declined; } &&
    { [ ! -f "$AJI_RUNTIME_JSON" ] || [ "$(cat "$stamp" 2>/dev/null)" != "$ver" ] || ! ref_current; }; then
     need_trt=1
 fi
@@ -167,7 +201,9 @@ fi
 export VIDEOJANAI_ROOT="$HERE"
 export VIDEOJANAI_DATA_DIR="$AJ"
 # aji_encode loads libaji from the image; libaji, aji_encode and trtexec take TensorRT from the
-# shared pack store (AJI_RUNTIME_JSON); the app puts its folder on aji_encode's loader path.
+# shared pack store (AJI_RUNTIME_JSON, when TensorRT is installed); the app puts its folder on
+# aji_encode's loader path. Without TensorRT, aji_encode (its CUDA runtime linked in) needs only the
+# NVIDIA driver.
 export LD_LIBRARY_PATH="$AJ/inference:${LD_LIBRARY_PATH:-}"
 cd "$DATA"
 exec "$HERE/VideoJaNai" "$@"

@@ -410,10 +410,18 @@ namespace VideoJaNai.ViewModels
             {
                 return null;
             }
-            return problem + (cuda.State(NvidiaGpus) == CudaState.NeedsTensorRt
+            var needsTensorRt = cuda.State(NvidiaGpus) == CudaState.NeedsTensorRt;
+            var text = problem + (needsTensorRt
                 ? (UpscaleWorkflow.DirectMlAvailable ? " Install it in App Settings > Components, or select DirectML." : " Install it in App Settings > Components.")
                 : UpscaleWorkflow.DirectMlAvailable ? " Select DirectML in App Settings."
                 : " On Linux, VideoJaNai upscales on CUDA only.");
+            // TensorRT-RTX is installed but the TensorRT fallback is chosen: switching the fallback runs it
+            if (needsTensorRt && !TensorRtRtxBackendSelected && TensorRtRtxInstalled && UpscaleWorkflow.TensorRtRtxAvailable &&
+                RuntimePacks.Cuda(Backend.TensorRtRtx, TensorRtInstalled, TensorRtRtxInstalled, _pythonService.IsCudaNativeAvailable()).State(NvidiaGpus) == CudaState.Full)
+            {
+                text += " " + Resources.EngineFallbackTensorRtRtxHint;
+            }
+            return text;
         }
 
         // CUDA can run here: on one of the NVIDIA GPUs, or with TensorRT installed when NVML found none.
@@ -2226,7 +2234,7 @@ namespace VideoJaNai.ViewModels
     public class ComponentItem
     {
         // declined: a recommended TensorRT pack the user turned down. tensorRtRequired: CUDA needs
-        // TensorRT on this PC's GPU (RTX 20 / GTX 16 series, or Linux for now).
+        // TensorRT on this PC's GPU (RTX 20 / GTX 16 series).
         public ComponentItem(string name, long bytes, bool installed, bool recommended, bool preselect,
                              bool declined = false, bool tensorRtRequired = false)
         {
@@ -2263,9 +2271,9 @@ namespace VideoJaNai.ViewModels
 
         public string Description => Name switch
         {
-            "trt-runtime" when TensorRtRequired => Platform.CudaNeedsTensorRt
-                ? "Required for upscaling on NVIDIA GPUs on Linux for now."
-                : "Required for NVIDIA upscaling on this GPU (RTX 20 / GTX 16 series). Without it, upscaling uses DirectML.",
+            "trt-runtime" when TensorRtRequired => Platform.DirectMlAvailable
+                ? "Required for NVIDIA upscaling on this GPU (RTX 20 / GTX 16 series). Without it, upscaling uses DirectML."
+                : "Required for upscaling on this GPU (RTX 20 / GTX 16 series).",
             "trt-runtime" => "Recommended. Runs the models the built-in CUDA kernels can't. Without it, those models fail.",
             "trt-rtx" => "TensorRT-RTX engines for CUDA: built in seconds instead of minutes. The default on GeForce RTX 20 / GTX 16 series and newer, where it's installed with TensorRT.",
             "rife" => "Frame interpolation (e.g. 24 → 48 fps). Not needed if you only upscale.",

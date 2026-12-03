@@ -93,7 +93,7 @@ namespace VideoJaNai.Core.Tests
             Assert.Equal("NVIDIA GeForce RTX 2080 needs the TensorRT component for CUDA: the built-in CUDA kernels need an RTX 30 series or newer GPU.",
                          NativeOnly.ProblemText([Gtx1080, Rtx2080]));
             Assert.Equal("CUDA needs the TensorRT component here.", Nothing.ProblemText([Rtx3080]));
-            Assert.Equal("On Linux, CUDA needs the TensorRT component for now.", NativeButRequired.ProblemText([Rtx3080]));
+            Assert.Equal("CUDA needs the TensorRT component on this platform.", NativeButRequired.ProblemText([Rtx3080]));
             Assert.Equal("CUDA needs an NVIDIA GeForce RTX 20 / GTX 16 series or newer GPU (compute capability 7.5+); " +
                          "NVIDIA GeForce GTX 1080 is compute 6.1.", NativeOnly.ProblemText([Gtx1080]));
             Assert.Equal(NativeOnly.ProblemText([Rtx2080]), NativeOnly.ProblemText(Rtx2080));
@@ -103,15 +103,16 @@ namespace VideoJaNai.Core.Tests
         [Fact]
         public void WhatIsInstalledMakesTheSupport()
         {
-            // on Linux CUDA needs TensorRT until libaji's aji_encode links cudart statically
-            Assert.Equal(!OperatingSystem.IsWindows(), Platform.CudaNeedsTensorRt);
-            Assert.Equal(Platform.CudaNeedsTensorRt, RuntimePacks.Cuda(Backend.Cuda, false, false, true).TensorRtRequired);
+            // no platform needs TensorRT for CUDA since libaji v0.35.1, whose Linux aji_encode links the
+            // CUDA runtime statically: the built-in kernels run alone on Windows and Linux
+            Assert.False(Platform.CudaNeedsTensorRt);
+            Assert.False(RuntimePacks.Cuda(Backend.Cuda, false, false, true).TensorRtRequired);
             Assert.True(RuntimePacks.Cuda(Backend.Cuda, true, false, false).EnginesInstalled);
-            Assert.Equal(!Platform.CudaNeedsTensorRt, RuntimePacks.Cuda(Backend.Cuda, false, false, true).NativeOnly);
+            Assert.True(RuntimePacks.Cuda(Backend.Cuda, false, false, true).NativeOnly);
             // the engines are the fallback's: backend=CUDA runs TensorRT only, so TensorRT-RTX
             // installed without TensorRT leaves it on the built-in kernels
             Assert.False(RuntimePacks.Cuda(Backend.Cuda, false, true, true).EnginesInstalled);
-            Assert.Equal(!Platform.CudaNeedsTensorRt, RuntimePacks.Cuda(Backend.Cuda, false, true, true).NativeOnly);
+            Assert.True(RuntimePacks.Cuda(Backend.Cuda, false, true, true).NativeOnly);
             Assert.Equal(OperatingSystem.IsWindows(), RuntimePacks.Cuda(Backend.TensorRtRtx, false, true, true).EnginesInstalled);
             Assert.False(RuntimePacks.Cuda(Backend.TensorRtRtx, true, false, true).EnginesInstalled);
             // either fallback, for choosing one: TensorRT-RTX counts on Windows only
@@ -244,30 +245,25 @@ namespace VideoJaNai.Core.Tests
             var rtx20 = Probe(Gpu(0, "nvidia", Bus2, Rtx2080.Name, isDefault: true)).WithNvidia([Rtx2080]);
             var both = Probe(Gpu(0, "nvidia", Bus2, Rtx2080.Name, isDefault: true), Gpu(1, "nvidia", Bus3, Rtx3080.Name))
                 .WithNvidia([Rtx2080, Rtx3080]);
-            if (!Platform.CudaNeedsTensorRt)
+            // Windows and Linux alike (Linux since libaji v0.35.1)
+            Assert.True(install.CudaFor(Backend.Cuda).NativeOnly);
+            Assert.Equal(Backend.Cuda, Resolve.PickBackend(null, null, install, rtx30, [Rtx3080]));
+            Assert.Equal(Backend.Cuda, Resolve.PickBackend("tensorrt", null, install, rtx30, [Rtx3080]));
+            Assert.True(Resolve.NativeOnly(Backend.Cuda, install));
+            Assert.False(Resolve.NativeOnly(Backend.DirectMl, install));
+            // the RTX 2080 needs TensorRT: Auto takes DirectML (Windows), CUDA stops with why
+            if (Platform.DirectMlAvailable)
             {
-                Assert.True(install.CudaFor(Backend.Cuda).NativeOnly);
-                Assert.Equal(Backend.Cuda, Resolve.PickBackend(null, null, install, rtx30, [Rtx3080]));
-                Assert.Equal(Backend.Cuda, Resolve.PickBackend("tensorrt", null, install, rtx30, [Rtx3080]));
-                Assert.True(Resolve.NativeOnly(Backend.Cuda, install));
-                Assert.False(Resolve.NativeOnly(Backend.DirectMl, install));
-                // the RTX 2080 needs TensorRT: Auto takes DirectML, CUDA stops with why
                 Assert.Equal(Backend.DirectMl, Resolve.PickBackend(null, null, install, rtx20, [Rtx2080]));
-                var e = Assert.Throws<RunException>(() => Resolve.PickBackend("cuda", null, install, rtx20, [Rtx2080]));
-                Assert.StartsWith("NVIDIA GeForce RTX 2080 needs the TensorRT component for CUDA", e.Message);
-                Assert.Contains("videojanai setup --tensorrt", e.Message);
-                // next to an RTX 3080, --device naming it says so
-                var gpu = Assert.Throws<RunException>(() => Resolve.PickGpu("0", null, both, Backend.Cuda, install.CudaFor(Backend.Cuda)));
-                Assert.StartsWith("NVIDIA GeForce RTX 2080 needs the TensorRT component", gpu.Message);
-                Assert.Equal(Rtx3080.Name, Resolve.PickGpu("1", null, both, Backend.Cuda, install.CudaFor(Backend.Cuda))!.Name);
             }
-            else
-            {
-                Assert.False(install.CudaFor(Backend.Cuda).NativeOnly);
-                Assert.False(Resolve.NativeOnly(Backend.Cuda, install));
-                var e = Assert.Throws<RunException>(() => Resolve.PickBackend("cuda", null, install, rtx30, [Rtx3080]));
-                Assert.Equal("On Linux, CUDA needs the TensorRT component for now. Run `videojanai setup --tensorrt`.", e.Message);
-            }
+            var e = Assert.Throws<RunException>(() => Resolve.PickBackend("cuda", null, install, rtx20, [Rtx2080]));
+            Assert.StartsWith("NVIDIA GeForce RTX 2080 needs the TensorRT component for CUDA", e.Message);
+            Assert.Contains("videojanai setup --tensorrt", e.Message);
+            Assert.DoesNotContain("tensorrt-rtx", e.Message);
+            // next to an RTX 3080, --device naming it says so
+            var gpu = Assert.Throws<RunException>(() => Resolve.PickGpu("0", null, both, Backend.Cuda, install.CudaFor(Backend.Cuda)));
+            Assert.StartsWith("NVIDIA GeForce RTX 2080 needs the TensorRT component", gpu.Message);
+            Assert.Equal(Rtx3080.Name, Resolve.PickGpu("1", null, both, Backend.Cuda, install.CudaFor(Backend.Cuda))!.Name);
 
             // with TensorRT-RTX only (Windows): Auto takes it; the TensorRT fallback chosen (an older
             // saved TensorRT) runs backend=CUDA, which can't use TensorRT-RTX: the built-in kernels alone
@@ -283,8 +279,9 @@ namespace VideoJaNai.Core.Tests
 
                 Assert.Equal(Backend.Cuda, Resolve.PickBackend("tensorrt", null, install, rtx30, [Rtx3080]));
                 Assert.True(Resolve.NativeOnly(Backend.Cuda, install));
-                Assert.StartsWith("NVIDIA GeForce RTX 2080 needs the TensorRT component",
-                                  Assert.Throws<RunException>(() => Resolve.PickBackend("tensorrt", null, install, rtx20, [Rtx2080])).Message);
+                var rtxHint = Assert.Throws<RunException>(() => Resolve.PickBackend("tensorrt", null, install, rtx20, [Rtx2080])).Message;
+                Assert.StartsWith("NVIDIA GeForce RTX 2080 needs the TensorRT component", rtxHint);
+                Assert.EndsWith("TensorRT-RTX is installed, so --backend tensorrt-rtx also works.", rtxHint);
                 Assert.Throws<RunException>(() => Resolve.PickGpu("0", null, both, Backend.Cuda, install.CudaFor(Backend.Cuda)));
             }
 

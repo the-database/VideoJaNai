@@ -7,8 +7,19 @@
 #   - a .desktop menu entry (~/.local/share/applications)
 # then installs the TensorRT components for the detected GPU (and the RIFE models) into the tree.
 # The tree stays writable, so the in-app updater and component manager keep working.
+# TensorRT is optional on GeForce RTX 30 and newer (the built-in CUDA kernels run without it; RTX 20 /
+# GTX 16 series need it): `./install.sh --no-tensorrt` leaves it out, and the updater remembers that
+# (components.json), so updates don't install it either. A tree where it was turned down before keeps
+# it out on a plain ./install.sh too.
 # Uninstall with ./uninstall.sh (the tree itself is removed by deleting it).
 set -eu
+
+auto_args="--auto"
+case "${1:-}" in
+    --no-tensorrt) auto_args="--auto --exclude tensorrt" ;;
+    "") ;;
+    *) echo "usage: ./install.sh [--no-tensorrt]" >&2; exit 2 ;;
+esac
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
 APP="$HERE/VideoJaNai"
@@ -50,8 +61,13 @@ echo "Installed:"
 echo "  launcher : $BIN/videojanai  ->  $APP"
 echo "  menu     : $APPS/videojanai.desktop"
 echo
-echo "Installing the components for this GPU (TensorRT runtime + kernels, RIFE models)..."
-"$HERE/VideoJaNaiUpdater" --auto || echo "Component install failed; VideoJaNai offers it again on first launch."
+if [ "$auto_args" = "--auto" ]; then
+    echo "Installing the components for this GPU (TensorRT runtime + kernels, RIFE models)..."
+else
+    echo "Installing the components for this GPU (RIFE models; TensorRT left out)..."
+fi
+# shellcheck disable=SC2086
+"$HERE/VideoJaNaiUpdater" $auto_args || echo "Component install failed; VideoJaNai offers it again on first launch."
 echo
 case ":$PATH:" in
     *":$BIN:"*) ;;

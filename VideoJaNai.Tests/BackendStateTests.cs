@@ -309,7 +309,7 @@ namespace VideoJaNai.Tests
         }
 
         // Without TensorRT, CUDA runs on its built-in kernels alone on an RTX 30 series or newer GPU
-        // (Windows for now): native is forced on, App Settings says what fails, and nothing is in the way.
+        // (Windows and Linux): native is forced on, App Settings says what fails, and nothing is in the way.
         [Fact]
         public void WithoutTensorRtAnRtx30RunsTheBuiltInKernels()
         {
@@ -317,26 +317,18 @@ namespace VideoJaNai.Tests
             var vm = LoadOn(State(null, false), Rtx3080);
             Assert.False(vm.UseDirectMl);
             Assert.Equal(Backend.Cuda, Selected(vm));
-            var nativeOnly = !VideoJaNai.Core.Platform.CudaNeedsTensorRt;
-            Assert.Equal(nativeOnly, vm.CudaNativeOnly);
-            Assert.Equal(nativeOnly, vm.CudaReady);
-            Assert.Equal(nativeOnly, vm.ShowCudaNote);
-            Assert.Equal(!nativeOnly, vm.NativeKernelsSettingEnabled);
-            if (nativeOnly)
-            {
-                Assert.Null(vm.CudaGpuProblemText());
-                Assert.StartsWith("TensorRT isn't installed", vm.CudaNoteText);
-                vm.CurrentWorkflow!.UseNativeKernels = false;
-                Assert.True(vm.CurrentJob().UseNativeKernels);
-            }
-            else
-            {
-                Assert.StartsWith("On Linux, CUDA needs the TensorRT component", vm.CudaGpuProblemText());
-            }
+            Assert.True(vm.CudaNativeOnly);
+            Assert.True(vm.CudaReady);
+            Assert.True(vm.ShowCudaNote);
+            Assert.False(vm.NativeKernelsSettingEnabled);
+            Assert.Null(vm.CudaGpuProblemText());
+            Assert.StartsWith("TensorRT isn't installed", vm.CudaNoteText);
+            vm.CurrentWorkflow!.UseNativeKernels = false;
+            Assert.True(vm.CurrentJob().UseNativeKernels);
 
             // with an engine fallback chosen that isn't installed, it's still the kernels alone
             vm.SetFallbackTensorRt();
-            Assert.Equal(nativeOnly, vm.CudaNativeOnly);
+            Assert.True(vm.CudaNativeOnly);
         }
 
         // TensorRT-RTX installed, TensorRT not (Windows): CUDA's engines are its fallback's. With the
@@ -359,7 +351,9 @@ namespace VideoJaNai.Tests
 
             var rtx20 = LoadOn(State("false", false, Rtx("false")), Rtx2080);
             Assert.False(rtx20.CudaReady);
-            Assert.StartsWith("NVIDIA GeForce RTX 2080 needs the TensorRT component", rtx20.CudaGpuProblemText());
+            var why = rtx20.CudaGpuProblemText();
+            Assert.StartsWith("NVIDIA GeForce RTX 2080 needs the TensorRT component", why);
+            Assert.EndsWith("TensorRT-RTX is installed, so setting Engine fallback to Auto or TensorRT-RTX in App Settings also works.", why);
             // Auto (or TensorRT-RTX chosen): TensorRT-RTX's engines run it
             rtx20.SetFallbackAuto();
             Assert.Equal(Backend.CudaRtx, Selected(rtx20));
@@ -393,7 +387,9 @@ namespace VideoJaNai.Tests
                 Assert.Contains("Install it in App Settings > Components", why);
 
                 // next to an RTX 3080 the built-in kernels run on that one
-                Assert.Equal(VideoJaNai.Core.Platform.CudaNeedsTensorRt, LoadOn(State(null, false), Rtx2080, Rtx3080).CudaGpuProblemText() != null);
+                Assert.Null(LoadOn(State(null, false), Rtx2080, Rtx3080).CudaGpuProblemText());
+                // TensorRT-RTX isn't installed: no hint about the engine fallback
+                Assert.DoesNotContain("Engine fallback", why);
             }
             using (FakePythonService.WithoutTensorRt(declined: true))
             {

@@ -66,7 +66,10 @@ namespace AnimeJaNaiConverterGui.Services
         // or in the inference folder)
         public bool IsTensorRtRtxInstalled() => RuntimePacks.TensorRtRtxInstalled(InferenceDirectory);
         public bool IsCudaNativeAvailable() => RuntimePacks.CudaNativeInstalled(InferenceDirectory);
-        public bool IsTensorRtDeclined() => RuntimePacks.TensorRtDeclined(BackendDirectory);
+        // components.json next to animejanai/: the tree's root, or the AppImage's writable data folder,
+        // where AppRun --no-tensorrt keeps the mark
+        public bool IsTensorRtDeclined() =>
+            RuntimePacks.TensorRtDeclined(Path.GetDirectoryName(Path.GetFullPath(AnimeJaNaiDirectory)) ?? BackendDirectory);
         public bool AreModelsInstalled() => Directory.Exists(ModelsDirectory) && Directory.GetFiles(ModelsDirectory).Length > 0;
         public bool IsFfmpegInstalled() => File.Exists(FfmpegPath);
 

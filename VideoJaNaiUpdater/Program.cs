@@ -45,7 +45,8 @@
 // packs that aren't installed; the ones that are stay up to date (--auto --exclude tensorrt leaves
 // them all out for that run). Set by --decline tensorrt, --auto --exclude tensorrt and --remove
 // trt-runtime, written before any download; cleared by --install of a trt-* pack and --auto
-// --include tensorrt. Not set where CUDA needs TensorRT (Linux, for now). A components.json with only
+// --include tensorrt. Not set where CUDA needs TensorRT (CudaNeedsTensorRt: no platform since libaji
+// v0.35.1). A components.json with only
 // the mark records no packs: they're inferred from disk as without one. The rules are
 // TensorRtChoice's and ComponentsFile's (VideoJaNai.Core's ComponentChoices.cs, compiled in here).
 // Dev override: set VIDEOJANAI_PACKS_DIR to a local directory with packs.json + archives.
@@ -1138,7 +1139,7 @@ void SetTensorRtDeclined(bool? change)
 bool TensorRtDeclined(Dictionary<string, string> installed) => TensorRtChoice.Declined(ReadDeclined(), installed);
 
 // --decline tensorrt: only the mark (the Inno installer runs it when its TensorRT box is unticked).
-// Not where CUDA needs TensorRT (Linux, for now): there it can't be turned down.
+// Not where CUDA needs TensorRT (CudaNeedsTensorRt): there it can't be turned down.
 int Decline(string name)
 {
     if (!name.Equals(TensorRtAlias, StringComparison.OrdinalIgnoreCase))
@@ -1212,9 +1213,10 @@ static (bool HasNvidia, string Sm, string GpuName, string TooOld, bool Native) D
             usable.Any(g => cuda.StateOf(g) == CudaState.NativeOnly));
 }
 
-// VideoJaNai.Core's Platform.CudaNeedsTensorRt (the updater doesn't reference Core): true on Linux until
-// VideoJaNai pins libaji v0.35.1, whose aji_encode links the CUDA runtime statically; change both then.
-static bool CudaNeedsTensorRt() => !OperatingSystem.IsWindows();
+// VideoJaNai.Core's Platform.CudaNeedsTensorRt (the updater doesn't reference Core; change both
+// together): false everywhere since libaji v0.35.1, whose Linux aji_encode links the CUDA runtime
+// statically, so TensorRT can be turned down on Linux too.
+static bool CudaNeedsTensorRt() => false;
 
 // What the updater says about GPUs too old for TensorRT (DetectGpu's TooOld): alone, or next to a
 // newer NVIDIA GPU (`others`), which TensorRT runs on instead.

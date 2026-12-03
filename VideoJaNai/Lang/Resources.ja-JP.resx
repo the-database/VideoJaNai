@@ -579,4 +579,7 @@
   <data name="EngineFallbackAutoLabel" xml:space="preserve">
     <value>自動</value>
   </data>
+  <data name="EngineFallbackTensorRtRtxHint" xml:space="preserve">
+    <value>TensorRT-RTXはインストール済みなので、設定でフォールバックエンジンを「自動」かTensorRT-RTXにすることもできます。</value>
+  </data>
 </root>

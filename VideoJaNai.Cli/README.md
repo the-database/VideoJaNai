@@ -22,7 +22,7 @@ and the same settings code (`VideoJaNai.Core`), so a workflow runs the same in b
      TensorRT-RTX (Windows, RTX 20 / GTX 16 series and newer). Leave it out with `--no-tensorrt`
      (later setups remember that; `--tensorrt` installs it again): RTX 30 and newer then run on
      the built-in CUDA kernels alone, and a model they can't run fails. RTX 20 / GTX 16 series
-     GPUs need TensorRT, and so does Linux for now;
+     GPUs need TensorRT;
    - the RIFE models (skip them with `--no-rife`).
 
    DirectML (Windows, any GPU) and the AnimeJaNai models ship in the archive. `videojanai setup

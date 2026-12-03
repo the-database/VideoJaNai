@@ -284,11 +284,6 @@ Output:
             {
                 throw new RunException(Install.StoreMissingText(missing));
             }
-            // On Linux, CUDA needs TensorRT for now (Platform.CudaNeedsTensorRt)
-            if (f.NoTensorRt && Platform.CudaNeedsTensorRt)
-            {
-                throw new RunException("--no-tensorrt isn't available on Linux yet: upscaling there needs TensorRT");
-            }
             var args = new List<string> { "--auto" };
             var o = f.Options;
             if (o.Backend == "directml")

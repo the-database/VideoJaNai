@@ -101,11 +101,11 @@ namespace VideoJaNai.Core
         public static bool TensorRtRtxAvailable => OperatingSystem.IsWindows();
 
         // Whether CUDA needs the TensorRT component even where the built-in CUDA kernels could run
-        // without it. True on Linux for now: the aji_encode VideoJaNai ships there loads the CUDA
-        // runtime (libcudart) from the TensorRT pack. libaji v0.35.1 links it statically into
-        // aji_encode; set this to false when VideoJaNai pins that release. On Windows nothing needs
-        // the TensorRT pack's CUDA runtime.
-        public static bool CudaNeedsTensorRt => !OperatingSystem.IsWindows();
+        // without it. No platform does since libaji v0.35.1: its Linux aji_encode links the CUDA
+        // runtime statically (before, it loaded libcudart from the TensorRT pack), so on both
+        // platforms it needs only the NVIDIA driver. Kept, with VideoJaNaiUpdater's copy
+        // (CudaNeedsTensorRt), for a platform where that changes.
+        public static bool CudaNeedsTensorRt => false;
 
         // "aji_encode" -> "aji_encode.exe" on Windows; Linux binaries carry no suffix.
         public static string Exe(string stem) => OperatingSystem.IsWindows() ? stem + ".exe" : stem;

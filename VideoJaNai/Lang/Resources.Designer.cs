@@ -1668,5 +1668,14 @@ namespace VideoJaNai.Lang {
                 return ResourceManager.GetString("EngineFallbackAutoLabel", resourceCulture);
             }
         }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to TensorRT-RTX is installed, so setting Engine fallback to Auto or TensorRT-RTX in App Settings also works..
+        /// </summary>
+        public static string EngineFallbackTensorRtRtxHint {
+            get {
+                return ResourceManager.GetString("EngineFallbackTensorRtRtxHint", resourceCulture);
+            }
+        }
     }
 }

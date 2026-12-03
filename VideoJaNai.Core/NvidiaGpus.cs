@@ -218,7 +218,7 @@ namespace VideoJaNai.Core
         {
             if (TensorRtRequired)
             {
-                return "On Linux, CUDA needs the TensorRT component for now.";
+                return "CUDA needs the TensorRT component on this platform.";
             }
             if (!NativeAvailable || gpus.Count == 0)
             {

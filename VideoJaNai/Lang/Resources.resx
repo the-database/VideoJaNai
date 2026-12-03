@@ -654,4 +654,7 @@
   <data name="EngineFallbackAutoLabel" xml:space="preserve">
     <value>Auto</value>
   </data>
+  <data name="EngineFallbackTensorRtRtxHint" xml:space="preserve">
+    <value>TensorRT-RTX is installed, so setting Engine fallback to Auto or TensorRT-RTX in App Settings also works.</value>
+  </data>
 </root>
