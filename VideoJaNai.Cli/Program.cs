@@ -211,7 +211,8 @@ Output:
             }
             var probe = EncoderProbe.Parse(await install.ProbeAsync(fresh: true))?.WithNvidia(Nvml.Gpus)
                         ?? throw new RunException("this aji_encode can't list GPUs (--probe-encoders); update VideoJaNai");
-            var cuda = install.Cuda;
+            // CUDA with the engine fallback Auto picks
+            var cuda = install.CudaFor(Resolve.CudaBackend(null, install, Nvml.Gpus));
             Console.Out.WriteLine("GPUs (the number is what --device takes):");
             for (var i = 0; i < probe.Gpus.Count; i++)
             {

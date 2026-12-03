@@ -242,16 +242,17 @@ namespace VideoJaNai.ViewModels
         public void SetFallbackTensorRtRtx() => UseTensorRtRtx = true;
 
         // Auto's TensorRT-RTX rule: the GPU that upscales is one TensorRT-RTX is the default for (the
-        // chosen one, else any NVIDIA GPU CUDA runs on; unknown counts as one, as before).
+        // chosen one, else any NVIDIA GPU CUDA runs on with either fallback; unknown counts as one, as
+        // before). Not through Cuda or ChosenGpu, which follow the fallback this decides.
         private bool TensorRtRtxDefaultGpu
         {
             get
             {
-                if (ChosenGpu?.Nvidia is NvidiaGpu chosen)
+                var cuda = CudaAnyFallback;
+                if (GpuChoice.Chosen(_encoderProbe, false, SelectedGpuId, SelectedGpuName, SelectedGpuPosition, cuda)?.Nvidia is NvidiaGpu chosen)
                 {
                     return TensorRtGpus.TensorRtRtxDefault(chosen.Sm);
                 }
-                var cuda = Cuda;
                 var usable = NvidiaGpus.Where(cuda.Usable).ToList();
                 return usable.Count == 0 || usable.Any(g => TensorRtGpus.TensorRtRtxDefault(g.Sm));
             }
@@ -334,13 +335,18 @@ namespace VideoJaNai.ViewModels
         public bool TensorRtInstalled => _pythonService.IsTensorRtInstalled();
         public bool TensorRtRtxInstalled => _pythonService.IsTensorRtRtxInstalled();
 
-        // What CUDA has here: TensorRT engines (TensorRT, TensorRT-RTX) and the built-in CUDA kernels.
-        public CudaSupport Cuda => RuntimePacks.Cuda(TensorRtInstalled, TensorRtRtxInstalled, _pythonService.IsCudaNativeAvailable());
+        // What CUDA has here with the engine fallback it resolves to: its engines (TensorRT, or
+        // TensorRT-RTX) and the built-in CUDA kernels. With the TensorRT fallback only TensorRT counts,
+        // even with TensorRT-RTX installed: backend=CUDA doesn't run TensorRT-RTX.
+        public CudaSupport Cuda => RuntimePacks.Cuda(TensorRtRtxBackendSelected ? Backend.TensorRtRtx : Backend.Cuda,
+                                                     TensorRtInstalled, TensorRtRtxInstalled, _pythonService.IsCudaNativeAvailable());
+
+        private CudaSupport CudaAnyFallback => RuntimePacks.CudaAnyFallback(TensorRtInstalled, TensorRtRtxInstalled, _pythonService.IsCudaNativeAvailable());
 
         // CUDA on its built-in kernels alone: no TensorRT, on a GPU the kernels run on. A model they
         // can't run fails; the note and the failure say how to fix that.
         public bool CudaNativeOnly =>
-            CudaBackendSelected && !TensorRtRtxBackendSelected && !TensorRtInstalled && Cuda.State(NvidiaGpus) == CudaState.NativeOnly;
+            CudaBackendSelected && !TensorRtRtxBackendSelected && Cuda.State(NvidiaGpus) == CudaState.NativeOnly;
 
         // App Settings' line under the backend while CUDA runs without TensorRT.
         public string CudaNoteText => CudaNativeOnly ? $"{CudaSupport.NativeOnlyNote} Install it from Components." : "";
@@ -1359,7 +1365,7 @@ namespace VideoJaNai.ViewModels
             {
                 Directory.CreateDirectory(Path.GetDirectoryName(video.Output)!);
                 var result = await RunUpscaleSingle(video.Input, video.Output, ct);
-                var failure = CudaNativeOnly && result.MayBeModelFailure ? $"{result.Failure}. {CudaSupport.NativeOnlyHint.TrimEnd('.')}" : result.Failure;
+                var failure = CudaNativeOnly && result.NativeModelUnsupported ? $"{result.Failure}. {CudaSupport.NativeOnlyHint.TrimEnd('.')}" : result.Failure;
                 return result.Written ? (null, false, result.FinishedWithDamage, result.HeldFrames) : (failure, result.StoppedOnDamage, null, null);
             }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception)

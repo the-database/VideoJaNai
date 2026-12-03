@@ -59,32 +59,20 @@ namespace VideoJaNai.Core
         public static bool CudaNativeInstalled(string inferenceDirectory) =>
             File.Exists(Path.Join(inferenceDirectory, OperatingSystem.IsWindows() ? "aji_cuda.dll" : "libaji_cuda.so"));
 
-        // What CUDA has here (CudaSupport): TensorRT, or TensorRT-RTX on Windows, counts as engines.
-        public static CudaSupport Cuda(bool tensorRtInstalled, bool tensorRtRtxInstalled, bool nativeInstalled) =>
+        // What CUDA has here for a backend (CudaSupport): its engine fallback's engines, TensorRT for
+        // CUDA (backend=CUDA runs TensorRT only), TensorRT-RTX for TensorRT-RTX (Windows).
+        public static CudaSupport Cuda(Backend backend, bool tensorRtInstalled, bool tensorRtRtxInstalled, bool nativeInstalled) =>
+            new(backend == Backend.TensorRtRtx ? Platform.TensorRtRtxAvailable && tensorRtRtxInstalled : tensorRtInstalled,
+                nativeInstalled, Platform.CudaNeedsTensorRt);
+
+        // With either engine fallback: the GPUs CUDA could run on, for choosing the fallback itself
+        // (Auto's TensorRT-RTX rule asks whether those are GPUs TensorRT-RTX is the default for).
+        public static CudaSupport CudaAnyFallback(bool tensorRtInstalled, bool tensorRtRtxInstalled, bool nativeInstalled) =>
             new(tensorRtInstalled || (Platform.TensorRtRtxAvailable && tensorRtRtxInstalled), nativeInstalled, Platform.CudaNeedsTensorRt);
 
         // The updater's components.json at a tree's root says the user turned the TensorRT component
         // down ("declined": ["tensorrt"]): setup leaves it out until it's installed on purpose.
-        public static bool TensorRtDeclined(string root)
-        {
-            try
-            {
-                var path = Path.Join(root, "components.json");
-                if (!File.Exists(path))
-                {
-                    return false;
-                }
-                using var doc = JsonDocument.Parse(File.ReadAllText(path));
-                return doc.RootElement.ValueKind == JsonValueKind.Object &&
-                       doc.RootElement.TryGetProperty("declined", out var d) && d.ValueKind == JsonValueKind.Array &&
-                       d.EnumerateArray().Any(e => e.ValueKind == JsonValueKind.String &&
-                                                   string.Equals(e.GetString(), "tensorrt", StringComparison.OrdinalIgnoreCase));
-            }
-            catch (Exception e) when (e is IOException or JsonException or UnauthorizedAccessException)
-            {
-                return false;
-            }
-        }
+        public static bool TensorRtDeclined(string root) => ComponentsFile.TensorRtDeclined(root);
 
         // TensorRT-RTX (Windows): aji_trtrtx.dll ships with libaji in the inference folder; its runtime
         // is the store's pack, or (an install from before the store) in the inference folder too.

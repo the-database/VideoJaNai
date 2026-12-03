@@ -339,6 +339,42 @@ namespace VideoJaNai.Tests
             Assert.Equal(nativeOnly, vm.CudaNativeOnly);
         }
 
+        // TensorRT-RTX installed, TensorRT not (Windows): CUDA's engines are its fallback's. With the
+        // TensorRT fallback (a saved TensorRT choice) backend=CUDA can't use TensorRT-RTX, so it runs
+        // the built-in kernels alone, and an RTX 20 series GPU needs TensorRT; Auto takes TensorRT-RTX.
+        [Fact]
+        public void TheEnginesAreTheChosenFallbacks()
+        {
+            Assert.SkipUnless(OperatingSystem.IsWindows(), "TensorRT-RTX is Windows only");
+            using var _ = FakePythonService.WithTensorRtRtxOnly();
+
+            var tensorRt = LoadOn(State("false", false, Rtx("false")), Rtx3080);
+            Assert.Equal(Backend.Cuda, Selected(tensorRt));
+            Assert.False(tensorRt.Cuda.EnginesInstalled);
+            Assert.True(tensorRt.CudaNativeOnly);
+            Assert.True(tensorRt.CudaReady);
+            Assert.True(tensorRt.ShowCudaNote);
+            tensorRt.CurrentWorkflow!.UseNativeKernels = false;
+            Assert.True(tensorRt.CurrentJob().UseNativeKernels);
+
+            var rtx20 = LoadOn(State("false", false, Rtx("false")), Rtx2080);
+            Assert.False(rtx20.CudaReady);
+            Assert.StartsWith("NVIDIA GeForce RTX 2080 needs the TensorRT component", rtx20.CudaGpuProblemText());
+            // Auto (or TensorRT-RTX chosen): TensorRT-RTX's engines run it
+            rtx20.SetFallbackAuto();
+            Assert.Equal(Backend.CudaRtx, Selected(rtx20));
+            Assert.True(rtx20.Cuda.EnginesInstalled);
+            Assert.True(rtx20.CudaReady);
+            Assert.False(rtx20.CudaNativeOnly);
+            Assert.Null(rtx20.CudaGpuProblemText());
+            rtx20.SetFallbackTensorRtRtx();
+            Assert.True(rtx20.CudaReady);
+
+            var auto = LoadOn(State(null, false), Rtx3080);
+            Assert.Equal(Backend.CudaRtx, Selected(auto));
+            Assert.False(auto.CudaNativeOnly);
+        }
+
         // An RTX 20 series GPU needs TensorRT for CUDA: a saved or fresh CUDA says to install it;
         // only TensorRT turned down in setup makes a fresh state DirectML (TensorRT just missing, an
         // install that failed offline, doesn't decide the backend for good).

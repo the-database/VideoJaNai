@@ -72,7 +72,7 @@ namespace VideoJaNai.Cli
                         {
                             failed++;
                             var message = result.StoppedOnDamage ? $"{result.Failure}; --keep-damaged finishes it anyway"
-                                        : plan.NativeOnly && result.MayBeModelFailure ? $"{result.Failure}. {Resolve.NativeOnlyHint}"
+                                        : plan.NativeOnly && result.NativeModelUnsupported ? $"{result.Failure}. {Resolve.NativeOnlyHint}"
                                         : result.Failure;
                             report.VideoError(n, plan.Videos.Count, v, message, observer.Tail);
                         }

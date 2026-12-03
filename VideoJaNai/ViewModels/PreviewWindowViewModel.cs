@@ -29,8 +29,8 @@ namespace VideoJaNai.ViewModels
         // starts a session with the current settings (and names the video), or says why it can't
         private readonly Func<(PreviewSession? session, string? error, string? title)> _startSession;
         private readonly Action<string> _log;
-        // added to "the preview stopped" when it stopped before its first frame (a model that
-        // couldn't load, say): how to fix that, or null
+        // added to "the preview stopped" when aji_encode said the built-in CUDA kernels can't run a
+        // model and there's no TensorRT (NativeKernelErrors): how to fix that, or null
         private readonly Func<string?>? _failureHint;
         private PreviewSession? _session;
         private long _requestId;
@@ -214,8 +214,13 @@ namespace VideoJaNai.ViewModels
                 }
             });
             session.LogLine += _log;
+            var nativeModelUnsupported = false;
             session.LogLine += line =>
             {
+                if (NativeKernelErrors.IsUnsupportedModel(line))
+                {
+                    Volatile.Write(ref nativeModelUnsupported, true);
+                }
                 if (BackendFallback.FromAjiLog(line) is string fallback)
                 {
                     Dispatcher.UIThread.Post(() =>
@@ -244,10 +249,9 @@ namespace VideoJaNai.ViewModels
             {
                 if (_session != session) return;   // replaced or closed on purpose
                 _session = null;
-                var neverReady = !IsReady;
                 IsReady = false;
                 StopPlayback();
-                StatusText = neverReady && _failureHint?.Invoke() is string hint
+                StatusText = Volatile.Read(ref nativeModelUnsupported) && _failureHint?.Invoke() is string hint
                     ? $"{Resources.PreviewStoppedText} {hint}"
                     : Resources.PreviewStoppedText;
             });

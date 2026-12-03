@@ -66,6 +66,10 @@ namespace VideoJaNai.Core
             {
                 result = result with { ReadError = readError };
             }
+            if (!result.Written && watch.NativeModelUnsupported)
+            {
+                result = result with { NativeModelUnsupported = true };
+            }
             if (result.Written && watch.HeldFrames is HeldFrameReuse held)
             {
                 result = result with { HeldFrames = held };
@@ -86,6 +90,7 @@ namespace VideoJaNai.Core
             private readonly List<DamageSpot> _damage = [];
             private string? _readError;
             private HeldFrameReuse? _heldFrames;
+            private bool _nativeModelUnsupported;
 
             public AjiProgress Progress { get; } = new();
 
@@ -124,6 +129,17 @@ namespace VideoJaNai.Core
                 }
             }
 
+            public bool NativeModelUnsupported
+            {
+                get
+                {
+                    lock (_damage)
+                    {
+                        return _nativeModelUnsupported;
+                    }
+                }
+            }
+
             public void Started(Process process) => inner.Started(process);
 
             public void Stderr(string line)
@@ -140,6 +156,13 @@ namespace VideoJaNai.Core
                     lock (_damage)
                     {
                         _heldFrames = held;
+                    }
+                }
+                else if (NativeKernelErrors.IsUnsupportedModel(line))
+                {
+                    lock (_damage)
+                    {
+                        _nativeModelUnsupported = true;
                     }
                 }
                 inner.Stderr(line);
@@ -190,14 +213,23 @@ namespace VideoJaNai.Core
                                : ReadError is string readError ? readError
                                : $"aji_encode failed (exit code {ExitCode})";
 
-        // A failure that may be a model the backend couldn't load (libaji's aji_configure fails before
-        // the first frame): not damage, and not a read error. Where CUDA runs without TensorRT, the
-        // front ends add CudaSupport.NativeOnlyHint to such a failure.
-        public bool MayBeModelFailure => !Written && ExitCode != 0 && !StoppedOnDamage && ReadError is null;
+        // aji_encode reported a model the built-in CUDA kernels can't run, with no TensorRT to fall
+        // back to (NativeKernelErrors): the front ends add CudaSupport.NativeOnlyHint to the failure.
+        public bool NativeModelUnsupported { get; init; }
 
         // "Finished with damage in 3 places (12:34, 12:35, 41:02)" for a written video with damage
         // (--on-damage continue), else null
         public string? FinishedWithDamage => Written && Damage.Count > 0 ? DamageText.Finished(Damage) : null;
+    }
+
+    // libaji's error for a model its built-in CUDA kernels can't run where there is no TensorRT to fall
+    // back to (aji_cuda: "... the native kernels can't run this model ... has no TensorRT ..."), as
+    // opposed to any other failure (an encoder error, a full disk).
+    public static class NativeKernelErrors
+    {
+        public static bool IsUnsupportedModel(string line) =>
+            line.Contains("the native kernels can't run this model", StringComparison.OrdinalIgnoreCase) ||
+            line.Contains("has no TensorRT", StringComparison.Ordinal);
     }
 
     // An encode writes a temporary file next to its output, which becomes the output only when

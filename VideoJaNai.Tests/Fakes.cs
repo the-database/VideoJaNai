@@ -32,6 +32,14 @@ namespace VideoJaNai.Tests
             return new Restore();
         }
 
+        // TensorRT-RTX installed without TensorRT (an install that took trt-rtx alone)
+        public static IDisposable WithTensorRtRtxOnly()
+        {
+            _tensorRtRtxInstalled.Value = true;
+            _tensorRtInstalled.Value = false;
+            return new Restore();
+        }
+
         sealed class Restore : IDisposable
         {
             public void Dispose()

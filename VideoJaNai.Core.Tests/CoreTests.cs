@@ -557,6 +557,29 @@ namespace VideoJaNai.Core.Tests
             }
         }
 
+        // The TensorRT hint goes only with libaji's error for a model the built-in CUDA kernels can't
+        // run without TensorRT, not with any other failure.
+        [Fact]
+        public async Task OnlyTheNativeKernelsModelErrorAsksForTensorRt()
+        {
+            Assert.True(NativeKernelErrors.IsUnsupportedModel(
+                "[aji] aji_configure: 2x_model: the native kernels can't run this model (GridSample) and this install has no TensorRT"));
+            Assert.True(NativeKernelErrors.IsUnsupportedModel("[aji] 2x_model: op GridSample, and libaji has no TensorRT to run it"));
+            Assert.False(NativeKernelErrors.IsUnsupportedModel("[aji] encoder: hevc_nvenc: No space left on device"));
+            Assert.False(NativeKernelErrors.IsUnsupportedModel("native kernels: 2x_model runs on the native kernels"));
+
+            foreach (var (stderr, expected) in new[] { ("[aji] 2x_model: op GridSample, and libaji has no TensorRT to run it", true),
+                                                      ("[aji] encoder: hevc_nvenc: No space left on device", false) })
+            {
+                using var t = new TempDir();
+                var paths = FakeAjiEncode.Create(t, 1, null, stderr: [stderr], lines: []);
+                var result = await new EncodeRunner(paths).EncodeToOutputAsync(new EncodeJob { Backend = Backend.Cuda },
+                    Path.Join(t.Path, "in.mkv"), Path.Join(t.Path, "out.mkv"), new Lines(), ct: TestContext.Current.CancellationToken);
+                Assert.False(result.Written);
+                Assert.Equal(expected, result.NativeModelUnsupported);
+            }
+        }
+
         // aji_encode's own line (src/encode.c): the result at the end of an encode, on stderr
         const string Reused = "held frames: reused 1055 of 3412 (30.9%)";
 

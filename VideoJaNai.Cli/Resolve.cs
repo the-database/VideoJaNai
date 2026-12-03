@@ -108,8 +108,8 @@ namespace VideoJaNai.Cli
             var nvidia = Nvml.Gpus;
             var probe = EncoderProbe.Parse(probeText)?.WithNvidia(nvidia);
             var storeMissing = await install.MissingStoreAsync();
-            var cuda = install.Cuda;
             var backend = PickBackend(Pick(x => x.Backend), gui, install, probe, nvidia);
+            var cuda = install.CudaFor(backend);
             var directMl = backend == Backend.DirectMl;
             // DirectML needs nothing from the store; without that choice, auto would pick it only
             // because the store's TensorRT can't be found
@@ -190,7 +190,7 @@ namespace VideoJaNai.Cli
 
         // CUDA on its built-in kernels alone: no TensorRT, and the kernels can run here.
         internal static bool NativeOnly(Backend backend, Install install) =>
-            backend == Backend.Cuda && !install.TensorRtInstalled && install.Cuda.NativeUsable;
+            backend == Backend.Cuda && install.CudaFor(backend).NativeOnly;
 
         // Added to a failed video's message where CUDA runs without TensorRT.
         public const string NativeOnlyHint = "Installing TensorRT (`videojanai setup --tensorrt`) runs models the built-in CUDA kernels can't.";
@@ -271,7 +271,7 @@ namespace VideoJaNai.Cli
                                             IReadOnlyList<NvidiaGpu> nvidia)
         {
             var backend = PickBackendUnchecked(choice, gui, install, probe, nvidia);
-            var cuda = install.Cuda;
+            var cuda = install.CudaFor(backend);
             if (backend != Backend.DirectMl && cuda.ProblemText(nvidia) is string problem)
             {
                 throw new RunException(problem + (cuda.State(nvidia) == CudaState.NeedsTensorRt
@@ -285,12 +285,7 @@ namespace VideoJaNai.Cli
         static Backend PickBackendUnchecked(string? choice, AppState? gui, Install install, EncoderProbe? probe,
                                             IReadOnlyList<NvidiaGpu> nvidia)
         {
-            var cuda = install.Cuda;
-            // TensorRT-RTX is the default for this PC's GPU (unknown: as if it were)
-            var usable = nvidia.Where(cuda.Usable).ToList();
-            var rtxDefault = usable.Count == 0 || usable.Any(g => TensorRtGpus.TensorRtRtxDefault(g.Sm));
-            Backend Cuda(bool? useTensorRtRtx) =>
-                BackendNames.Resolve(false, useTensorRtRtx, install.TensorRtRtxInstalled, install.TensorRtInstalled, rtxDefault);
+            Backend Cuda(bool? useTensorRtRtx) => CudaBackend(useTensorRtRtx, install, nvidia);
             switch (choice)
             {
                 case "cuda": return Cuda(gui?.UseTensorRtRtx);
@@ -310,15 +305,28 @@ namespace VideoJaNai.Cli
             }
             if (gui != null)
             {
-                return BackendNames.Resolve(gui.UseDirectMl, gui.UseTensorRtRtx, install.TensorRtRtxInstalled, install.TensorRtInstalled, rtxDefault);
+                return gui.UseDirectMl == true && Platform.DirectMlAvailable ? Backend.DirectMl : Cuda(gui.UseTensorRtRtx);
             }
+            // Auto: CUDA with Auto's fallback where that runs on one of the GPUs
+            var auto = Cuda(null);
+            var cuda = install.CudaFor(auto);
             var cudaGpu = probe?.Gpus.Any(g => g.CudaUsable(cuda))
-                ?? (nvidia.Count > 0 ? usable.Count > 0 : cuda.EnginesInstalled);
+                ?? (nvidia.Count > 0 ? nvidia.Any(cuda.Usable) : cuda.EnginesInstalled);
             if (cudaGpu)
             {
-                return Cuda(null);
+                return auto;
             }
             return Platform.DirectMlAvailable ? Backend.DirectMl : Backend.Cuda;
+        }
+
+        // CUDA with an engine fallback (null: Auto, TensorRT-RTX where it's installed and the default
+        // for this PC's GPUs CUDA can run on, or TensorRT isn't installed; unknown GPUs count as ones
+        // it's the default for), as BackendNames.Resolve: Cuda or TensorRtRtx.
+        internal static Backend CudaBackend(bool? useTensorRtRtx, Install install, IReadOnlyList<NvidiaGpu> nvidia)
+        {
+            var usable = nvidia.Where(install.CudaAnyFallback.Usable).ToList();
+            var rtxDefault = usable.Count == 0 || usable.Any(g => TensorRtGpus.TensorRtRtxDefault(g.Sm));
+            return BackendNames.Resolve(false, useTensorRtRtx, install.TensorRtRtxInstalled, install.TensorRtInstalled, rtxDefault);
         }
 
         // A GPU number from `videojanai devices` (the probe's order), its id, or its name (or part
@@ -409,7 +417,7 @@ namespace VideoJaNai.Cli
             {
                 // no NVIDIA GPU detected and no TensorRT (an NVIDIA GPU CUDA can't run on stopped
                 // in PickBackend already)
-                case Backend.Cuda when !CudaSupport.IsUsable(install.Cuda.State(nvidia)):
+                case Backend.Cuda when !CudaSupport.IsUsable(install.CudaFor(Backend.Cuda).State(nvidia)):
                     problems.Add("the TensorRT runtime isn't installed: run `videojanai setup --tensorrt`" + (Platform.DirectMlAvailable ? " (or use --backend directml)" : ""));
                     break;
                 case Backend.TensorRtRtx when !install.TensorRtRtxInstalled:
