@@ -58,6 +58,52 @@ namespace VideoJaNai.Core.Tests
             Assert.False(TensorRtChoice.Declined([], Installed()));
         }
 
+        // What --auto installs: the packs it preselects or is asked for, minus what it leaves out.
+        static List<string> AutoInstalls(string[] include, string[] exclude, Dictionary<string, string> installed,
+                                         string[] declined, bool offByDefault)
+        {
+            var (inc, exc) = TensorRtChoice.AutoChoices(include, exclude, Published, Rec, installed, declined, offByDefault);
+            return Published.Where(p => (TensorRtChoice.Preselect(p, installed, Rec, declined, offByDefault) || inc.Contains(p)) &&
+                                        !exc.Contains(p)).Order().ToList();
+        }
+
+        // RTX 30 and newer (the built-in CUDA kernels run every default model): TensorRT is off by
+        // default, so a fresh --auto installs none of it; RTX 20 / GTX 16 series alone: it's on.
+        [Fact]
+        public void TensorRtIsOffByDefaultWhereTheBuiltInKernelsRun()
+        {
+            Assert.Empty(AutoInstalls([], [], Installed(), [], offByDefault: true));
+            Assert.Equal(["trt-rtx", "trt-runtime", "trt-sm86"], AutoInstalls([], [], Installed(), [], offByDefault: false));
+            Assert.True(TensorRtChoice.Off([], Installed(), offByDefault: true));
+            Assert.False(TensorRtChoice.Off([], Installed(), offByDefault: false));
+            Assert.False(TensorRtChoice.Preselect("trt-runtime", Installed(), Rec, [], offByDefault: true));
+            Assert.True(TensorRtChoice.Preselect("trt-runtime", Installed(), Rec, [], offByDefault: false));
+            // a decline still holds where TensorRT is on by default
+            Assert.Empty(AutoInstalls([], [], Installed(), Declined, offByDefault: false));
+        }
+
+        // An install that has TensorRT keeps it and keeps it current, off by default or not: a new
+        // GPU generation's builder pack comes too.
+        [Fact]
+        public void AnInstalledTensorRtStaysCurrentWhereItsOffByDefault()
+        {
+            var installed = Installed("trt-runtime", "trt-sm120");
+            Assert.False(TensorRtChoice.Off([], installed, offByDefault: true));
+            Assert.Equal(["trt-rtx", "trt-runtime", "trt-sm120", "trt-sm86"], AutoInstalls([], [], installed, [], offByDefault: true));
+            // TensorRT-RTX alone (installed from App Settings) stays, and brings no TensorRT
+            Assert.Equal(["trt-rtx"], AutoInstalls([], [], Installed("trt-rtx"), [], offByDefault: true));
+        }
+
+        // Asked for (--include tensorrt: the installer's box, setup --tensorrt, App Settings), it
+        // installs where it's off by default, and a decline doesn't stop that.
+        [Fact]
+        public void IncludeTensorRtInstallsItWhereItsOffByDefault()
+        {
+            Assert.Equal(["trt-rtx", "trt-runtime", "trt-sm86"], AutoInstalls(["tensorrt"], [], Installed(), [], offByDefault: true));
+            Assert.Equal(["trt-rtx", "trt-runtime", "trt-sm86"], AutoInstalls(["tensorrt"], [], Installed(), Declined, offByDefault: true));
+            Assert.Empty(AutoInstalls([], ["tensorrt"], Installed(), [], offByDefault: false));
+        }
+
         [Fact]
         public void WhatChangesTheMark()
         {

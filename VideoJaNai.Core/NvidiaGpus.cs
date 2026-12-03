@@ -143,8 +143,9 @@ namespace VideoJaNai.Core
         // TensorRT installed, as before the built-in kernels could run alone.
         public static CudaSupport Engines { get; } = new(true, false);
 
-        // Shown where CUDA runs without TensorRT, and added to a failed model's message there.
-        public const string NativeOnlyNote = "TensorRT isn't installed; models the built-in CUDA kernels can't run will fail.";
+        // Shown where CUDA runs without TensorRT (every RTX 30 and newer PC on the defaults): information,
+        // not a push to install it. Where to add it follows.
+        public const string NativeOnlyNote = "CUDA runs on its built-in kernels. TensorRT is optional, only needed for custom models they can't run.";
         public const string NativeOnlyHint = "Installing TensorRT runs models the built-in CUDA kernels can't.";
 
         public bool NativeUsable => NativeAvailable && !TensorRtRequired;

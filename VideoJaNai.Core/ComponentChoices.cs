@@ -149,6 +149,9 @@ namespace VideoJaNai.Core
     // --decline stands for its packs (every trt-* pack: the runtime, the builder packs, trt-rtx), and
     // the declined mark keeps --auto from installing them. tensorRtRequired: CUDA can't run without
     // TensorRT on this platform (Platform.CudaNeedsTensorRt), so TensorRT can't be declined there.
+    // offByDefault: an NVIDIA GPU here runs the built-in CUDA kernels (compute capability 8.0+,
+    // GeForce RTX 30 and newer), which run every default model, so TensorRT is optional and off
+    // unless asked for, as if declined; RTX 20 / GTX 16 series alone need it, so it's on by default.
     public static class TensorRtChoice
     {
         public const string Alias = "tensorrt";
@@ -161,13 +164,26 @@ namespace VideoJaNai.Core
         public static bool Declined(IEnumerable<string> declined, IReadOnlyDictionary<string, string> installed) =>
             declined.Any(IsAlias) && !installed.ContainsKey("trt-runtime");
 
+        // TensorRT is off: its runtime isn't installed, and the user turned it down or it's off by
+        // default here. An install that has it keeps it current either way.
+        public static bool Off(IEnumerable<string> declined, IReadOnlyDictionary<string, string> installed, bool offByDefault) =>
+            (declined.Any(IsAlias) || offByDefault) && !installed.ContainsKey("trt-runtime");
+
+        // Whether --auto installs (or keeps current) a pack without being asked: an installed one, or
+        // one matched to this hardware (rec), a TensorRT one only while TensorRT isn't Off.
+        public static bool Preselect(string pack, IReadOnlyDictionary<string, string> installed, IEnumerable<string> rec,
+                                     IEnumerable<string> declined, bool offByDefault) =>
+            installed.ContainsKey(pack) ||
+            (rec.Contains(pack, StringComparer.OrdinalIgnoreCase) && !(Group(pack) && Off(declined, installed, offByDefault)));
+
         // --auto's --include / --exclude with the alias expanded and the declined mark applied:
         // include tensorrt takes the TensorRT packs this hardware needs (rec); exclude tensorrt leaves
-        // out every TensorRT pack (installed ones are kept, just not updated); declined leaves out the
-        // ones that aren't installed.
+        // out every TensorRT pack (installed ones are kept, just not updated); declined, or off by
+        // default (Off), leaves out the ones that aren't installed.
         public static (HashSet<string> Include, HashSet<string> Exclude) AutoChoices(
             IEnumerable<string> autoInclude, IEnumerable<string> autoExclude, IEnumerable<string> published,
-            IEnumerable<string> rec, IReadOnlyDictionary<string, string> installed, IEnumerable<string> declined)
+            IEnumerable<string> rec, IReadOnlyDictionary<string, string> installed, IEnumerable<string> declined,
+            bool offByDefault = false)
         {
             var include = new HashSet<string>(autoInclude.Where(n => !IsAlias(n)), StringComparer.OrdinalIgnoreCase);
             var exclude = new HashSet<string>(autoExclude.Where(n => !IsAlias(n)), StringComparer.OrdinalIgnoreCase);
@@ -180,7 +196,7 @@ namespace VideoJaNai.Core
                 exclude.UnionWith(published.Where(Group));
                 include.ExceptWith(exclude);
             }
-            else if (Declined(declined, installed))
+            else if (Off(declined, installed, offByDefault))
             {
                 exclude.UnionWith(published.Where(n => Group(n) && !installed.ContainsKey(n) && !include.Contains(n)));
             }

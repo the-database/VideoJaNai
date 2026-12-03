@@ -15,7 +15,8 @@ HERE="$(dirname "$(readlink -f "$0")")"
 #   <AppImage> --uninstall   remove it
 # TensorRT (see below):
 #   <AppImage> --no-tensorrt   turn it down: it isn't installed, and is freed from the store if it was
-#   <AppImage> --tensorrt      take that back: it installs on the next launch
+#   <AppImage> --tensorrt      ask for it (off by default on RTX 30 and newer), or take a --no-tensorrt
+#                              back: it installs on the next launch
 case "${1:-}" in
   --install|--uninstall)
     APPS="${XDG_DATA_HOME:-$HOME/.local/share}/applications"
@@ -81,15 +82,18 @@ stamp="$DATA/aji-runtime.stamp"
 target="${APPIMAGE:-$HERE/AppRun}"
 
 # TensorRT is optional: the CUDA backend runs on libaji's built-in CUDA kernels (libaji_cuda.so, in
-# the image) on GeForce RTX 30 and newer without it, while RTX 20 / GTX 16 series GPUs need it. It's
-# installed unless turned down: "declined": ["tensorrt"] in $DATA/components.json, the mark the
-# updater keeps for other installs (the app reads it from there too). Declined, it isn't installed
-# while it isn't already (no aji-runtime.json): AJI_RUNTIME_JSON then names no file, and libaji runs
-# without the store. Once installed it stays current until --no-tensorrt frees it. The background
-# install checks the mark again right before it installs TensorRT; --no-tensorrt during a running
-# install leaves $DATA/.tensorrt-remove, and the next start frees what that install put in.
+# the image) on GeForce RTX 30 and newer without it, while RTX 20 / GTX 16 series GPUs need it. With
+# an RTX 30 or newer GPU it's off by default (the built-in kernels run every default model): it's
+# installed only once asked for with --tensorrt ($DATA/.tensorrt-wanted). Otherwise it's installed
+# unless turned down: "declined": ["tensorrt"] in $DATA/components.json, the mark the updater keeps
+# for other installs (the app reads it from there too). Off or declined, it isn't installed while it
+# isn't already (no aji-runtime.json): AJI_RUNTIME_JSON then names no file, and libaji runs without
+# the store. Once installed it stays current until --no-tensorrt frees it. The background install
+# checks the mark again right before it installs TensorRT; --no-tensorrt during a running install
+# leaves $DATA/.tensorrt-remove, and the next start frees what that install put in.
 components="$DATA/components.json"
 trt_remove="$DATA/.tensorrt-remove"
+trt_wanted="$DATA/.tensorrt-wanted"
 # (a string, so the background install runs the same check)
 declined_check='[ -f "$components" ] && tr -d " \t\r\n" < "$components" | grep -q "\"declined\":\[[^]]*\"tensorrt\""'
 trt_declined() { eval "$declined_check"; }
@@ -162,6 +166,7 @@ trt_free() {
 case "${1:-}" in
   --no-tensorrt)
     printf '{\n  "declined": [\n    "tensorrt"\n  ]\n}\n' > "$components"
+    rm -f "$trt_wanted"
     if fetch_running; then
         : > "$trt_remove"
         echo "TensorRT turned down. A download is in progress; TensorRT is removed on the next start."
@@ -188,6 +193,7 @@ case "${1:-}" in
     ;;
   --tensorrt)
     rm -f "$components" "$trt_remove"
+    : > "$trt_wanted"
     echo "TensorRT installs on the next launch."
     exit 0
     ;;
@@ -200,10 +206,18 @@ if [ -f "$trt_remove" ] && ! fetch_running; then
     fi
 fi
 
+# TensorRT not installed yet is wanted when asked for, or where the GPU needs it (no RTX 30 or newer
+# GPU; a driver that can't say counts as needing it, as before)
+trt_default() {
+    [ -f "$trt_wanted" ] && return 0
+    rc=0
+    native_gpu || rc=$?
+    [ $rc != 0 ]
+}
 need_trt=0
 need_rife=0
 if nvidia-smi -L >/dev/null 2>&1 && trt_gpu && [ -x "$HERE/aji-runtime" ] && [ -n "$url" ] && [ -n "$sha" ] &&
-   { [ -f "$AJI_RUNTIME_JSON" ] || ! trt_declined; } &&
+   { [ -f "$AJI_RUNTIME_JSON" ] || { ! trt_declined && trt_default; }; } &&
    { [ ! -f "$AJI_RUNTIME_JSON" ] || [ "$(cat "$stamp" 2>/dev/null)" != "$ver" ] || ! ref_current; }; then
     need_trt=1
 fi

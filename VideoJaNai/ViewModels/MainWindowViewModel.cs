@@ -362,7 +362,9 @@ namespace VideoJaNai.ViewModels
             CudaBackendSelected && !TensorRtRtxBackendSelected && Cuda.State(NvidiaGpus) == CudaState.NativeOnly;
 
         // App Settings' line under the backend while CUDA runs without TensorRT.
-        public string CudaNoteText => CudaNativeOnly ? $"{CudaSupport.NativeOnlyNote} {(OnAppImage ? InstallTensorRtText : "Install it from Components.")}" : "";
+        public string CudaNoteText => CudaNativeOnly
+            ? $"{CudaSupport.NativeOnlyNote} {(OnAppImage ? "Run the AppImage with --tensorrt to add it." : "Add it from Components if you need it.")}"
+            : "";
         public bool ShowCudaNote => CudaNativeOnly;
 
         // native=off means nothing without TensorRT (libaji runs the built-in kernels regardless).
@@ -1250,7 +1252,7 @@ namespace VideoJaNai.ViewModels
             ResetNativeKernels(CurrentJob());
             if (CudaNativeOnly)
             {
-                ConsoleQueueEnqueue($"{CudaSupport.NativeOnlyNote} {InstallTensorRtText}");
+                ConsoleQueueEnqueue(CudaNoteText);
             }
             _preview?.RequestClose();
             Upscaling = true;
@@ -1996,19 +1998,21 @@ namespace VideoJaNai.ViewModels
                     var preselect = (bool?)p["preselect"] ?? false;
                     // a recommended TensorRT pack the user turned down
                     var declined = (bool?)p["declined"] ?? false;
+                    // matched to this GPU but off by default (TensorRT on RTX 30 and newer)
+                    var optional = (bool?)p["optional"] ?? false;
                     // Only surface packs relevant to THIS machine: what it uses (recommended), already
-                    // has (installed, so it can be removed), is offered by default (preselect), or RIFE
-                    // (always a user choice). Per-SM kernel packs for other GPU generations and the
+                    // has (installed, so it can be removed), is offered by default (preselect), can opt
+                    // into (optional), or RIFE (always a user choice). Per-SM kernel packs for other GPU generations and the
                     // TensorRT stack on non-NVIDIA boxes are hidden — the updater CLI still lists them all.
                     // TensorRT-RTX is recommended only on the GPUs where it's the default (RTX 20 /
                     // GTX 16-series and newer), so it is offered here to every NVIDIA GPU on Windows.
                     bool optIn = name == "trt-rtx" && nvidiaPresent && UpscaleWorkflow.TensorRtRtxAvailable;
-                    if (!installed && !recommended && !preselect && name != "rife" && !optIn)
+                    if (!installed && !recommended && !preselect && !optional && name != "rife" && !optIn)
                     {
                         continue;
                     }
                     items.Add(new ComponentItem(name, (long?)p["bytes"] ?? 0, installed, recommended, preselect, declined,
-                                                tensorRtRequired: nvidia && !native));
+                                                tensorRtRequired: nvidia && !native, optional: optional));
                 }
                 Components = items;
                 ComponentsListedFor = gpusArgument;
@@ -2247,10 +2251,12 @@ namespace VideoJaNai.ViewModels
     public class ComponentItem
     {
         // declined: a recommended TensorRT pack the user turned down. tensorRtRequired: CUDA needs
-        // TensorRT on this PC's GPU (RTX 20 / GTX 16 series).
+        // TensorRT on this PC's GPU (RTX 20 / GTX 16 series). optional: matched to this PC's GPU but
+        // off by default (TensorRT on RTX 30 and newer).
         public ComponentItem(string name, long bytes, bool installed, bool recommended, bool preselect,
-                             bool declined = false, bool tensorRtRequired = false)
+                             bool declined = false, bool tensorRtRequired = false, bool optional = false)
         {
+            Optional = optional;
             Name = name;
             Bytes = bytes;
             Installed = installed;
@@ -2267,6 +2273,7 @@ namespace VideoJaNai.ViewModels
         public bool Preselect { get; }
         public bool Declined { get; }
         public bool TensorRtRequired { get; }
+        public bool Optional { get; }
 
         // User-facing label for the raw pack id (mirrors the AnimeJaNai Manager). Only the pack(s)
         // relevant to this machine reach the UI, so the SM family shown is the user's own GPU.
@@ -2287,7 +2294,7 @@ namespace VideoJaNai.ViewModels
             "trt-runtime" when TensorRtRequired => Platform.DirectMlAvailable
                 ? "Required for NVIDIA upscaling on this GPU (RTX 20 / GTX 16 series). Without it, upscaling uses DirectML."
                 : "Required for upscaling on this GPU (RTX 20 / GTX 16 series).",
-            "trt-runtime" => "Recommended. Runs the models the built-in CUDA kernels can't. Without it, those models fail.",
+            "trt-runtime" => "Optional. Only needed for custom models the built-in CUDA kernels can't run. Without it, those models fail.",
             "trt-rtx" => "TensorRT-RTX engines for CUDA: built in seconds instead of minutes. The default on GeForce RTX 20 / GTX 16 series and newer, where it's installed with TensorRT.",
             "rife" => "Frame interpolation (e.g. 24 → 48 fps). Not needed if you only upscale.",
             "trt-ptx" => "Fallback kernels for NVIDIA GPUs without a dedicated kernel pack. The first engine build is slower.",
@@ -2307,7 +2314,8 @@ namespace VideoJaNai.ViewModels
         };
 
         public string SizeText => $"{Bytes / 1048576} MB";
-        public string StateText => Installed ? "installed" : Declined ? "not selected" : Recommended ? "recommended" : "available";
+        public string StateText => Installed ? "installed" : Declined ? "not selected" : Recommended ? "recommended"
+            : Optional ? "optional" : "available";
         public bool CanInstall => !Installed;
         public bool CanRemove => Installed;
     }

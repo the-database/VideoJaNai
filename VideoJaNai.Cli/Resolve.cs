@@ -179,7 +179,7 @@ namespace VideoJaNai.Cli
             };
             if (nativeOnly)
             {
-                plan.Notes.Add($"{CudaSupport.NativeOnlyNote} Install it with `videojanai setup --tensorrt`.");
+                plan.Notes.Add($"{CudaSupport.NativeOnlyNote} `videojanai setup --tensorrt` adds it.");
             }
             if (install.IsGuiInstall)
             {

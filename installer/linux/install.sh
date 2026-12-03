@@ -7,10 +7,12 @@
 #   - a .desktop menu entry (~/.local/share/applications)
 # then installs the TensorRT components for the detected GPU (and the RIFE models) into the tree.
 # The tree stays writable, so the in-app updater and component manager keep working.
-# TensorRT is optional on GeForce RTX 30 and newer (the built-in CUDA kernels run without it; RTX 20 /
-# GTX 16 series need it): `./install.sh --no-tensorrt` leaves it out, and the updater remembers that
-# (components.json), so updates don't install it either. A tree where it was turned down before keeps
-# it out on a plain ./install.sh too; `./install.sh --tensorrt` installs it again and clears that.
+# TensorRT is optional on GeForce RTX 30 and newer (the built-in CUDA kernels run every default model
+# without it; RTX 20 / GTX 16 series need it), and off by default there: a plain ./install.sh leaves
+# it out unless the tree has it already, and `./install.sh --tensorrt` installs it (for custom models
+# the built-in kernels can't run). `./install.sh --no-tensorrt` leaves it out on any GPU, and the
+# updater remembers that (components.json), so updates don't install it either; a tree where it was
+# turned down before keeps it out on a plain ./install.sh too.
 # Uninstall with ./uninstall.sh (the tree itself is removed by deleting it).
 set -eu
 
@@ -21,7 +23,7 @@ case "${1:-}" in
     "") ;;
     *) echo "usage: ./install.sh [--no-tensorrt | --tensorrt]" >&2
        echo "  --no-tensorrt  leave TensorRT out, now and on updates" >&2
-       echo "  --tensorrt     install TensorRT again after --no-tensorrt" >&2
+       echo "  --tensorrt     install TensorRT (off by default on RTX 30 and newer), or again after --no-tensorrt" >&2
        exit 2 ;;
 esac
 
@@ -67,7 +69,8 @@ echo "  menu     : $APPS/videojanai.desktop"
 echo
 case "$auto_args" in
     *--exclude*) echo "Installing the components for this GPU (RIFE models; TensorRT left out)..." ;;
-    *) echo "Installing the components for this GPU (TensorRT runtime + kernels, RIFE models)..." ;;
+    *--include*) echo "Installing the components for this GPU (TensorRT runtime + kernels, RIFE models)..." ;;
+    *) echo "Installing the components for this GPU (RIFE models, and TensorRT where the GPU needs it)..." ;;
 esac
 # shellcheck disable=SC2086
 "$HERE/VideoJaNaiUpdater" $auto_args || echo "Component install failed; VideoJaNai offers it again on first launch."

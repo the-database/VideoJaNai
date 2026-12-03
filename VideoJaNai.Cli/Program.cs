@@ -24,12 +24,14 @@ Usage:
   videojanai init [file]                 write a commented {{Config.FileName}} to start from
   videojanai devices                     list the GPUs (the numbers --device takes) and encoders
   videojanai setup [--no-rife] [--no-tensorrt | --tensorrt] [--check]
-                                         download what this PC needs (TensorRT for NVIDIA GPUs and
-                                         the RIFE models), next to the program; run it again after
-                                         an update (--progress lines: also report on stdout for
-                                         programs). --no-tensorrt leaves TensorRT out from now on
-                                         (RTX 30 and newer run on the built-in CUDA kernels;
-                                         models they can't run fail); --tensorrt installs it again
+                                         download what this PC needs (the RIFE models, and TensorRT
+                                         for RTX 20 / GTX 16 series GPUs), next to the program; run
+                                         it again after an update (--progress lines: also report on
+                                         stdout for programs). On RTX 30 and newer TensorRT is
+                                         optional and off by default (the built-in CUDA kernels run
+                                         every default model): --tensorrt installs it, for custom
+                                         models they can't run. --no-tensorrt leaves it out from now
+                                         on, on any GPU
 
 With no inputs on the command line, [input] path from the settings file is used. The settings file
 is -c <file>, else {{Config.FileName}} in the current folder, else next to the program; flags
@@ -247,7 +249,7 @@ Output:
                             tags.Add("CUDA needs TensorRT here: `videojanai setup --tensorrt`");
                             break;
                         case CudaState.NativeOnly:
-                            tags.Add("built-in CUDA kernels only: TensorRT isn't installed");
+                            tags.Add("built-in CUDA kernels (TensorRT optional, not installed)");
                             break;
                     }
                 }
@@ -302,8 +304,9 @@ Output:
                 args.AddRange(["--gpus", gpu.TensorRtCapable && gpu.Id != null ? gpu.Id : "none"]);
             }
             // RIFE: wanted, or left out even on a fresh folder (where the updater preselects it).
-            // TensorRT: as before unless turned down (--no-tensorrt, which the updater remembers, so a
-            // later setup leaves it out too) or wanted again (--tensorrt).
+            // TensorRT: the updater's default (on for RTX 20 / GTX 16 series, off on RTX 30 and newer
+            // unless installed) unless turned down (--no-tensorrt, which the updater remembers, so a
+            // later setup leaves it out too) or asked for (--tensorrt).
             List<string> include = [], exclude = [];
             (f.NoRife ? exclude : include).Add("rife");
             if (f.NoTensorRt)

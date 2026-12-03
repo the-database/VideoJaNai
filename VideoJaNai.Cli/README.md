@@ -18,11 +18,11 @@ and the same settings code (`VideoJaNai.Core`), so a workflow runs the same in b
 1. Download `videojanai-windows-x64.zip` or `videojanai-linux-x64.tar.zst` from
    [VideoJaNai's releases](https://github.com/the-database/VideoJaNai/releases) and unpack it anywhere.
 2. Run `videojanai setup`. It detects the GPU and downloads what this PC needs into the same folder:
-   - TensorRT: its runtime and the engine-builder kernels for your GPU's generation (NVIDIA), and
-     TensorRT-RTX (Windows, RTX 20 / GTX 16 series and newer). Leave it out with `--no-tensorrt`
-     (later setups remember that; `--tensorrt` installs it again): RTX 30 and newer then run on
-     the built-in CUDA kernels alone, and a model they can't run fails. RTX 20 / GTX 16 series
-     GPUs need TensorRT;
+   - TensorRT, for RTX 20 / GTX 16 series GPUs, which need it: its runtime and the engine-builder
+     kernels for your GPU's generation, and TensorRT-RTX (Windows). On RTX 30 and newer it's
+     optional and off by default: the built-in CUDA kernels run every default model, and
+     `--tensorrt` installs TensorRT for custom models they can't run (a setup that has it keeps it
+     current). `--no-tensorrt` leaves it out on any GPU (later setups remember that);
    - the RIFE models (skip them with `--no-rife`).
 
    DirectML (Windows, any GPU) and the AnimeJaNai models ship in the archive. `videojanai setup

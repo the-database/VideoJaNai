@@ -322,8 +322,8 @@ namespace VideoJaNai.Tests
             Assert.True(vm.ShowCudaNote);
             Assert.False(vm.NativeKernelsSettingEnabled);
             Assert.Null(vm.CudaGpuProblemText());
-            Assert.StartsWith("TensorRT isn't installed", vm.CudaNoteText);
-            Assert.EndsWith(OperatingSystem.IsLinux() ? "Run the AppImage with --tensorrt to install it." : "Install it from Components.", vm.CudaNoteText);
+            Assert.StartsWith("CUDA runs on its built-in kernels. TensorRT is optional", vm.CudaNoteText);
+            Assert.EndsWith(OperatingSystem.IsLinux() ? "Run the AppImage with --tensorrt to add it." : "Add it from Components if you need it.", vm.CudaNoteText);
             vm.CurrentWorkflow!.UseNativeKernels = false;
             Assert.True(vm.CurrentJob().UseNativeKernels);
 
