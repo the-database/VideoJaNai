@@ -93,6 +93,35 @@ var
   NativeGpu: Boolean; // an NVIDIA GPU that runs CUDA without TensorRT (RTX 30 and newer), where
                       // TensorRT is recommended; otherwise CUDA needs it (RTX 20 / GTX 16 series)
   RifePack: String;
+  DeclineReadFor: String; // the {app} whose TensorRT decline the Components page last applied
+
+// Whether the install in Dir turned TensorRT down and doesn't have it: components.json's "declined"
+// array holds "tensorrt" and its "installed" has no trt-runtime (TensorRtChoice.Declined in
+// VideoJaNai.Core). The file is the updater's (ComponentsFile.Write); with whitespace dropped this is
+// the same match as AppRun's: "declined":[ ... "tensorrt" ... ].
+function TensorRtDeclinedIn(Dir: String): Boolean;
+var
+  Raw: AnsiString;
+  S, Declined: String;
+  p, q: Integer;
+begin
+  Result := False;
+  if not LoadStringFromFile(AddBackslash(Dir) + 'components.json', Raw) then
+    Exit;
+  S := String(Raw);
+  StringChangeEx(S, ' ', '', True);
+  StringChangeEx(S, #9, '', True);
+  StringChangeEx(S, #13, '', True);
+  StringChangeEx(S, #10, '', True);
+  p := Pos('"declined":[', S);
+  if p = 0 then
+    Exit;
+  Declined := Copy(S, p + 12, Length(S));
+  q := Pos(']', Declined);
+  if q = 0 then
+    Exit;
+  Result := (Pos('"tensorrt"', Copy(Declined, 1, q - 1)) > 0) and (Pos('"trt-runtime":', S) = 0);
+end;
 
 // Run VideoJaNaiUpdater.exe --recommend (from the given exe path), capturing its KEY=value lines
 // into the globals. Returns False if it could not be run.
@@ -141,6 +170,7 @@ begin
   TrtSize := '';
   NativeGpu := False;
   RifePack := 'rife';
+  DeclineReadFor := '';
 
   ExtractTemporaryFile('{#UpdaterExe}');
   ExePath := ExpandConstant('{tmp}\{#UpdaterExe}');
@@ -173,7 +203,9 @@ begin
 
   // TensorRT components apply to NVIDIA GPUs only; non-NVIDIA GPUs use the built-in DirectML
   // engine (no downloadable component), so disable and uncheck the TensorRT option for them.
-  // Unticking it on an NVIDIA GPU declines TensorRT (see CurStepChanged).
+  // Unticking it on an NVIDIA GPU declines TensorRT (see CurStepChanged). An install that turned
+  // TensorRT down starts it unticked (CurPageChanged; ssInstall for a silent setup); ticking it
+  // installs TensorRT and takes the decline back (the updater's --install does).
   CompPage.Values[0] := HasNvidia;
   CompPage.CheckListBox.ItemEnabled[0] := HasNvidia;
   CompPage.Values[1] := True;
@@ -213,10 +245,30 @@ begin
   end;
 end;
 
+// The install directory is known once the Components page shows (it follows the directory page,
+// shown or skipped): keep an earlier decline there. Read again only when the directory changed, so
+// the user's own tick stays when they go back and forth.
+procedure CurPageChanged(CurPageID: Integer);
+var
+  Dir: String;
+begin
+  if CurPageID <> CompPage.ID then
+    Exit;
+  Dir := ExpandConstant('{app}');
+  if Dir = DeclineReadFor then
+    Exit;
+  DeclineReadFor := Dir;
+  CompPage.Values[0] := HasNvidia and not TensorRtDeclinedIn(Dir);
+end;
+
 procedure CurStepChanged(CurStep: TSetupStep);
 var
   failed, rc: Integer;
 begin
+  // A silent setup (/SILENT, /VERYSILENT) shows no pages: keep an earlier decline here, before the
+  // files are copied, so an update doesn't install TensorRT or clear the mark.
+  if (CurStep = ssInstall) and WizardSilent and TensorRtDeclinedIn(ExpandConstant('{app}')) then
+    CompPage.Values[0] := False;
   if CurStep <> ssPostInstall then
     Exit;
 
