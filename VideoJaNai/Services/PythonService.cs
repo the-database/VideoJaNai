@@ -56,10 +56,10 @@ namespace AnimeJaNaiConverterGui.Services
         //
         // TensorRT is optional (non-NVIDIA GPUs run on DirectML, RTX 30 and newer on the core's
         // built-in CUDA kernels, and it can be turned down), so once the updater has done its
-        // hardware setup (components.json, which also keeps a decline) the install is complete
-        // without trtexec; otherwise --auto would re-run on every launch.
+        // hardware setup (components.json recording the packs; a TensorRT decline alone doesn't count)
+        // the install is complete without trtexec; otherwise --auto would re-run on every launch.
         public bool IsInferenceInstalled() => File.Exists(AjiEncodePath) &&
-            (IsTensorRtInstalled() || File.Exists(Path.Join(BackendDirectory, "components.json")));
+            (IsTensorRtInstalled() || ComponentsFile.SetupRan(BackendDirectory));
 
         public bool IsTensorRtInstalled() => File.Exists(TrtexecPath);
         // the trt-rtx component (Windows): aji_trtrtx.dll and the TensorRT-RTX runtime (the store's pack,

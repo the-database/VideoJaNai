@@ -42,9 +42,12 @@
 // TensorRT is optional: the core's built-in CUDA kernels (aji_cuda) run on GeForce RTX 30 and newer
 // without it (a model they can't run fails there), while RTX 20 / GTX 16 series GPUs need it for CUDA.
 // Turning it down ("declined": ["tensorrt"] in components.json) makes --auto leave out the TensorRT
-// packs that aren't installed; the ones that are stay up to date. Set by --decline tensorrt, --auto
-// --exclude tensorrt and --remove trt-runtime; cleared by --install of a trt-* pack and --auto
-// --include tensorrt. A failed install never sets it.
+// packs that aren't installed; the ones that are stay up to date (--auto --exclude tensorrt leaves
+// them all out for that run). Set by --decline tensorrt, --auto --exclude tensorrt and --remove
+// trt-runtime, written before any download; cleared by --install of a trt-* pack and --auto
+// --include tensorrt. Not set where CUDA needs TensorRT (Linux, for now). A components.json with only
+// the mark records no packs: they're inferred from disk as without one. The rules are
+// TensorRtChoice's and ComponentsFile's (VideoJaNai.Core's ComponentChoices.cs, compiled in here).
 // Dev override: set VIDEOJANAI_PACKS_DIR to a local directory with packs.json + archives.
 //
 // Shared pack store: when manifest.json pins a shared runtime release ("runtime": its index URL and
@@ -133,9 +136,9 @@ var autoInclude = mode == "--auto" && Array.IndexOf(args, "--include") is int in
 var autoExclude = mode == "--auto" && Array.IndexOf(args, "--exclude") is int excludeAt and >= 0 && excludeAt + 1 < args.Length
     ? args[excludeAt + 1].Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).ToHashSet(StringComparer.OrdinalIgnoreCase)
     : [];
-// "tensorrt" for --include, --exclude and --decline: the TensorRT component (TensorRtGroup). This run's
-// change to its declined mark (SetTensorRtDeclined), null for none.
-const string TensorRtAlias = "tensorrt";
+// "tensorrt" for --include, --exclude and --decline: the TensorRT component (TensorRtChoice). This
+// run's change to its declined mark (SetTensorRtDeclined), null for none.
+const string TensorRtAlias = TensorRtChoice.Alias;
 bool? tensorRtDeclineChange = null;
 TextWriter protocolOut = Console.Out;
 if (setupLines)
@@ -1077,21 +1080,12 @@ Dictionary<string, string> ReadInstalledComponents(PackIndex index)
 // What the install folder holds (components.json, else what's on disk), whatever the store has.
 Dictionary<string, string> ReadPrivateComponents(PackIndex index)
 {
-    string path = Path.Combine(installDir, "components.json");
-    var installed = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-    if (File.Exists(path))
+    // a file without "installed" (a decline only) records nothing: inferred, as without one
+    if (ComponentsFile.ReadInstalled(ComponentsFile.TryRead(ComponentsFile.PathIn(installDir))) is { } recorded)
     {
-        try
-        {
-            using var doc = JsonDocument.Parse(File.ReadAllText(path));
-            foreach (var e in doc.RootElement.GetProperty("installed").EnumerateObject())
-            {
-                installed[e.Name] = e.Value.GetString() ?? "";
-            }
-            return installed;
-        }
-        catch { /* fall through to inference */ }
+        return recorded;
     }
+    var installed = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
     foreach (var pack in index.Packs.Where(p => !p.Store).Concat(index.Replaced ?? []))
     {
         // a pack counts as installed when all its files exist
@@ -1116,76 +1110,35 @@ void WriteInstalledComponents(Dictionary<string, string> installed)
 }
 
 void WriteComponentsFile(Dictionary<string, string> installed, IEnumerable<string> declined) =>
-    File.WriteAllText(Path.Combine(installDir, "components.json"),
-        JsonSerializer.Serialize(new { installed, declined = declined.Order().ToArray() },
-            new JsonSerializerOptions { WriteIndented = true }));
+    File.WriteAllText(ComponentsFile.PathIn(installDir), ComponentsFile.Write(installed, declined));
 
 // The components the user turned down (only "tensorrt" so far), with this run's change.
-HashSet<string> ReadDeclined()
-{
-    var declined = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-    try
-    {
-        string path = Path.Combine(installDir, "components.json");
-        if (File.Exists(path))
-        {
-            using var doc = JsonDocument.Parse(File.ReadAllText(path));
-            if (doc.RootElement.TryGetProperty("declined", out var d) && d.ValueKind == JsonValueKind.Array)
-            {
-                foreach (var e in d.EnumerateArray())
-                {
-                    if (e.GetString() is { Length: > 0 } name)
-                    {
-                        declined.Add(name);
-                    }
-                }
-            }
-        }
-    }
-    catch { /* an unreadable file declines nothing */ }
-    if (tensorRtDeclineChange is bool change)
-    {
-        if (change)
-        {
-            declined.Add(TensorRtAlias);
-        }
-        else
-        {
-            declined.Remove(TensorRtAlias);
-        }
-    }
-    return declined;
-}
+HashSet<string> ReadDeclined() =>
+    ComponentsFile.WithTensorRt(ComponentsFile.ReadDeclined(ComponentsFile.TryRead(ComponentsFile.PathIn(installDir))),
+                                tensorRtDeclineChange);
 
-// Declines TensorRT, or takes that back, from now on. An existing components.json changes now (its
-// "installed" kept as it is); otherwise the change goes into the file this run writes, so a first run
-// still infers what's installed and preselects RIFE as before.
-void SetTensorRtDeclined(bool declined)
+// Declines TensorRT (true), or takes that back (false), from now on; null changes nothing. Written at
+// once, before any download, so it holds if one fails. The file's "installed" is kept as it is: a
+// tree without one (no setup yet, or an install from before components.json) gets the mark alone, so
+// its packs are still inferred from disk and its first --auto runs as before.
+void SetTensorRtDeclined(bool? change)
 {
-    tensorRtDeclineChange = declined;
-    string path = Path.Combine(installDir, "components.json");
-    if (!File.Exists(path))
+    if (change is null)
     {
         return;
     }
-    var installed = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-    try
+    tensorRtDeclineChange = change;
+    var path = ComponentsFile.PathIn(installDir);
+    if (ComponentsFile.WithTensorRtChange(ComponentsFile.TryRead(path), change) is string text)
     {
-        using var doc = JsonDocument.Parse(File.ReadAllText(path));
-        foreach (var e in doc.RootElement.GetProperty("installed").EnumerateObject())
-        {
-            installed[e.Name] = e.Value.GetString() ?? "";
-        }
+        File.WriteAllText(path, text);
     }
-    catch { /* rewritten with what's known */ }
-    WriteComponentsFile(installed, ReadDeclined());
 }
 
-// TensorRT counts as declined while its runtime isn't installed: once it is, its packs stay current.
-bool TensorRtDeclined(Dictionary<string, string> installed) =>
-    ReadDeclined().Contains(TensorRtAlias) && !installed.ContainsKey("trt-runtime");
+bool TensorRtDeclined(Dictionary<string, string> installed) => TensorRtChoice.Declined(ReadDeclined(), installed);
 
 // --decline tensorrt: only the mark (the Inno installer runs it when its TensorRT box is unticked).
+// Not where CUDA needs TensorRT (Linux, for now): there it can't be turned down.
 int Decline(string name)
 {
     if (!name.Equals(TensorRtAlias, StringComparison.OrdinalIgnoreCase))
@@ -1193,57 +1146,33 @@ int Decline(string name)
         Console.WriteLine("--decline takes: tensorrt");
         return 2;
     }
-    SetTensorRtDeclined(true);
-    if (!File.Exists(Path.Combine(installDir, "components.json")))
+    if (TensorRtChoice.DeclineChange(CudaNeedsTensorRt()) is not bool change)
     {
-        WriteComponentsFile(new Dictionary<string, string>(), ReadDeclined());
+        Console.WriteLine("TensorRT not declined: CUDA needs it on this platform for now.");
+        return 0;
     }
+    SetTensorRtDeclined(change);
     Console.WriteLine("TensorRT declined: it isn't installed automatically. Install it later from App Settings > Components " +
                       "(or with videojanai setup --tensorrt).");
     return 0;
 }
 
-// --auto's --include / --exclude with the "tensorrt" alias expanded (include: the TensorRT packs this
-// hardware needs; exclude: the TensorRT packs that aren't installed) and the declined mark applied.
-(HashSet<string> Include, HashSet<string> Exclude) AutoChoices(PackIndex index, List<string> rec, Dictionary<string, string> installed)
-{
-    var include = new HashSet<string>(autoInclude.Where(n => !n.Equals(TensorRtAlias, StringComparison.OrdinalIgnoreCase)), StringComparer.OrdinalIgnoreCase);
-    var exclude = new HashSet<string>(autoExclude.Where(n => !n.Equals(TensorRtAlias, StringComparison.OrdinalIgnoreCase)), StringComparer.OrdinalIgnoreCase);
-    if (autoInclude.Contains(TensorRtAlias))
-    {
-        include.UnionWith(rec.Where(TensorRtGroup));
-    }
-    if (TensorRtDeclined(installed))
-    {
-        exclude.UnionWith(index.Packs.Select(p => p.Name).Where(n => TensorRtGroup(n) && !installed.ContainsKey(n) && !include.Contains(n)));
-    }
-    return (include, exclude);
-}
+// --auto's --include / --exclude with the "tensorrt" alias expanded and the declined mark applied
+// (TensorRtChoice.AutoChoices).
+(HashSet<string> Include, HashSet<string> Exclude) AutoChoices(PackIndex index, List<string> rec, Dictionary<string, string> installed) =>
+    TensorRtChoice.AutoChoices(autoInclude, autoExclude, index.Packs.Select(p => p.Name), rec, installed, ReadDeclined());
 
-// --auto changes the declined mark: --exclude tensorrt sets it, --include of TensorRT clears it
-// (not with --check, which changes nothing).
+// --auto changes the declined mark: --exclude tensorrt sets it (not where CUDA needs TensorRT),
+// --include of TensorRT clears it. With --check only for this run's plan, nothing is written.
 void AutoDeclineChange()
 {
+    var change = TensorRtChoice.AutoChange(autoInclude, autoExclude, CudaNeedsTensorRt());
     if (autoCheckOnly)
     {
-        if (autoExclude.Contains(TensorRtAlias))
-        {
-            tensorRtDeclineChange = true;
-        }
-        else if (autoInclude.Any(n => n.Equals(TensorRtAlias, StringComparison.OrdinalIgnoreCase) || TensorRtGroup(n)))
-        {
-            tensorRtDeclineChange = false;
-        }
+        tensorRtDeclineChange = change ?? tensorRtDeclineChange;
         return;
     }
-    if (autoExclude.Contains(TensorRtAlias))
-    {
-        SetTensorRtDeclined(true);
-    }
-    else if (autoInclude.Any(n => n.Equals(TensorRtAlias, StringComparison.OrdinalIgnoreCase) || TensorRtGroup(n)))
-    {
-        SetTensorRtDeclined(false);
-    }
+    SetTensorRtDeclined(change);
 }
 
 string? PackVersionMismatch(PackIndex index)
@@ -1310,7 +1239,8 @@ List<string> RecommendedPacks(PackIndex index, bool hasNvidia, string sm) =>
                                         name => index.Packs.Any(p => p.Name == name))
         : [];
 
-bool ComponentsNeverManaged() => !File.Exists(Path.Combine(installDir, "components.json"));
+// no components.json recording packs (a decline alone doesn't count)
+bool ComponentsNeverManaged() => !ComponentsFile.SetupRan(installDir);
 
 bool PreselectPack(Pack pack, Dictionary<string, string> installed, List<string> rec) =>
     installed.ContainsKey(pack.Name) ||
@@ -1402,11 +1332,8 @@ async Task<int> InstallComponentAsync(string name)
         Console.WriteLine($"Unknown pack '{name}'. Available: {string.Join(", ", index.Packs.Select(p => p.Name))}");
         return 2;
     }
-    if (TensorRtGroup(pack.Name))
-    {
-        // installing TensorRT on purpose takes back a decline
-        SetTensorRtDeclined(false);
-    }
+    // installing TensorRT on purpose takes back a decline
+    SetTensorRtDeclined(TensorRtChoice.InstallChange(pack.Name));
     if (pack.Store)
     {
         var want = StoreWanted(index);
@@ -1498,11 +1425,8 @@ int RemoveComponent(string name)
         int rc = want.Count == 0 ? StoreUnref() : StoreEnsure(index, want).Item1;
         if (rc == 0)
         {
-            if (pack.Name.Equals("trt-runtime", StringComparison.OrdinalIgnoreCase))
-            {
-                // removing TensorRT turns it down: the next --auto (an app update) doesn't bring it back
-                tensorRtDeclineChange = true;
-            }
+            // removing TensorRT turns it down: the next --auto (an app update) doesn't bring it back
+            tensorRtDeclineChange = TensorRtChoice.RemoveChange(pack.Name, CudaNeedsTensorRt()) ?? tensorRtDeclineChange;
             WriteInstalledComponents(ReadInstalledComponents(index));
             Console.WriteLine($"{pack.Name} removed. Engine caches and models you added are untouched.");
         }
@@ -1520,10 +1444,7 @@ int RemoveComponent(string name)
     }
     var installed = ReadInstalledComponents(index);
     installed.Remove(pack.Name);
-    if (pack.Name.Equals("trt-runtime", StringComparison.OrdinalIgnoreCase))
-    {
-        tensorRtDeclineChange = true;
-    }
+    tensorRtDeclineChange = TensorRtChoice.RemoveChange(pack.Name, CudaNeedsTensorRt()) ?? tensorRtDeclineChange;
     WriteInstalledComponents(installed);
     Console.WriteLine($"{pack.Name} removed ({gone} files). Engine caches and models you added are untouched.");
     return 0;
@@ -1651,7 +1572,7 @@ static bool StorePackName(string pack) => pack.StartsWith("trt-", StringComparis
 
 // The TensorRT component as one choice (TensorRtAlias): the runtime, the builder packs and
 // TensorRT-RTX, every trt-* pack.
-static bool TensorRtGroup(string pack) => pack.StartsWith("trt-", StringComparison.OrdinalIgnoreCase);
+static bool TensorRtGroup(string pack) => TensorRtChoice.Group(pack);
 static string StoreName(string pack) => pack == "trt-rtx" ? "trtrtx-runtime" : pack;
 static string VjName(string pack) => pack == "trtrtx-runtime" ? "trt-rtx" : pack;
 
