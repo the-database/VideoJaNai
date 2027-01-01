@@ -34,7 +34,7 @@
 
 
   <ItemGroup>
-    <PackageReference Include="Autofac" Version="9.3.4" />
+    <PackageReference Include="Autofac" Version="9.3.5" />
     <PackageReference Include="Avalonia" Version="12.2.1" />
     <PackageReference Include="Avalonia.Desktop" Version="12.2.1" />
     <PackageReference Include="Avalonia.Themes.Fluent" Version="12.2.1" />
@@ -51,7 +51,7 @@
     <PackageReference Include="SharpZipLib" Version="1.4.2" />
     <!-- Must match the Splat major that ReactiveUI pulls in: 22.x for ReactiveUI 28.0.0 (via ReactiveUI.Avalonia 12.1.9).
          A Splat.Autofac on another major pulls a binary-incompatible Splat.Core and crashes at startup. -->
-    <PackageReference Include="Splat.Autofac" Version="22.1.1" />
+    <PackageReference Include="Splat.Autofac" Version="23.1.0" />
   </ItemGroup>
 
 
